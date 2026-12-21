@@ -20,8 +20,8 @@ window.LEITURA_CONFIG = {
 
   // Dados do projeto Supabase (Settings → API). Deixe vazio para o
   // "modo demonstração", em que as notas ficam só no seu navegador.
-  supabaseUrl: "",
-  supabaseAnonKey: "",
+  supabaseUrl: "https://qmknougyusobzpxahssi.supabase.co/",
+  supabaseAnonKey: "sb_publishable_gl78gWeBeVCiFgxHX-e2gA_3iG2MI1g",
 
   // Mostrar a opção "Criar conta" na tela de login.
   // Use false se preferir criar as contas você mesmo no painel do Supabase.

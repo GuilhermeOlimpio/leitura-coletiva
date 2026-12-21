@@ -69,6 +69,11 @@ create trigger lc_autor before insert on public.respostas for each row execute f
 drop trigger if exists lc_edicao on public.anotacoes;
 create trigger lc_edicao before update on public.anotacoes for each row execute function public.lc_proteger_edicao();
 
+-- Permissões de acesso pela API (projetos novos do Supabase não concedem isso sozinhos).
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.anotacoes to authenticated;
+grant select, insert, delete on public.respostas to authenticated;
+
 -- Segurança: só quem fez login lê; cada pessoa só altera ou apaga o que é seu.
 alter table public.anotacoes enable row level security;
 alter table public.respostas enable row level security;

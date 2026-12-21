@@ -4,6 +4,7 @@ import { Anotacoes } from "./annotations.js";
 import { PainelTags } from "./tags.js";
 import { BarraProgresso } from "./progresso.js";
 import { GavetaLeituras } from "./leituras.js";
+import { Fichario } from "./fichario.js";
 import { aviso } from "./util.js";
 
 const config = window.LEITURA_CONFIG || {};
@@ -149,12 +150,30 @@ async function abrirLeitor() {
     filtroTag: $("#filtro-tag"),
   });
   const painelTags = new PainelTags({ anotacoes, store, container: $("#painel-tags") });
+  const fichario = new Fichario({
+    store, anotacoes, leitura: atual,
+    container: $("#painel-fichas"),
+    grupo: (grupos || []).find((g) => g.id === atual.grupo_id) || null,
+    irParaFonte: (fo) => {
+      if (fo.livro_id !== atual.id) {
+        location.href = "?leitura=" + encodeURIComponent(fo.livro_id) + "#nota=" + fo.anotacao_id;
+        return;
+      }
+      if (anotacoes.dados.some((a) => a.id === fo.anotacao_id)) anotacoes.ativar(fo.anotacao_id, { rolarPagina: true });
+      else livro.irPara(fo.pagina);
+    },
+  });
+  anotacoes.aoCriarFicha = async (a) => {
+    anotacoes.abrirPainel("fichas");
+    await fichario.levarGrifo(a);
+  };
 
   // abas do painel
   const trocarAba = (aba) => {
     document.querySelectorAll("#painel .aba").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
     document.querySelectorAll("#painel .aba-conteudo").forEach((c) => (c.hidden = c.dataset.aba !== aba));
     if (aba === "tags") painelTags.renderizar();
+    if (aba === "fichas" && fichario.vista !== "editor") fichario.carregar().then(() => { if (fichario.vista !== "editor") fichario.renderizar(); });
   };
   anotacoes.aoTrocarAba = trocarAba;
   document.querySelectorAll("#painel .aba").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
@@ -188,8 +207,12 @@ async function abrirLeitor() {
   const barra = new BarraProgresso({ livro, store, el: $("#barra-progresso") });
   barra.carregar();
   await anotacoes.carregar();
+  // link vindo de uma ficha de outra leitura: abre a nota
+  const notaNaUrl = location.hash.match(/^#nota=([\w-]+)/)?.[1];
+  if (notaNaUrl) { anotacoes.ativar(notaNaUrl, { rolarPagina: true }); history.replaceState(null, "", location.pathname + location.search); }
   store.assinar((tabela) => {
     if (tabela === "progresso") barra.carregar();
+    else if (tabela === "fichas") fichario.recarregar();
     else anotacoes.agendarRecarga();
   });
 

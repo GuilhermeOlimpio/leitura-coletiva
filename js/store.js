@@ -287,6 +287,35 @@ class StoreSupabase {
     if (error) throw error;
   }
 
+  // ---------------- fichário
+  async listarFichas(grupoId) {
+    let q = this.sb.from("fichas").select("*");
+    q = grupoId ? q.eq("grupo_id", grupoId) : q.is("grupo_id", null);
+    const { data, error } = await q;
+    if (error) { console.warn("fichas:", error.message); return null; }
+    return data;
+  }
+
+  async criarFicha(dados) {
+    const { data, error } = await this.sb.from("fichas").insert(dados).select().single();
+    if (error) {
+      if (error.code === "23505") { const e = new Error("número ocupado"); e.ocupado = true; throw e; }
+      throw error;
+    }
+    return data;
+  }
+
+  async editarFicha(id, campos) {
+    const { data, error } = await this.sb.from("fichas").update(campos).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async apagarFicha(id) {
+    const { error } = await this.sb.from("fichas").delete().eq("id", id);
+    if (error) throw error;
+  }
+
   // ---------------- progresso
   async salvarProgresso(paginaAtual, paginaMax, total) {
     const { error } = await this.sb.from("progresso").upsert(
@@ -333,6 +362,7 @@ class StoreSupabase {
     for (const t of ["anotacoes", "respostas", "anotacao_tags", "tags", "tag_relacoes"]) {
       canal = canal.on("postgres_changes", { event: "DELETE", schema: "public", table: t }, () => cb(t));
     }
+    canal = canal.on("postgres_changes", { event: "*", schema: "public", table: "fichas" }, () => cb("fichas"));
     this.canal = canal.subscribe();
   }
 }
@@ -378,6 +408,7 @@ class StoreLocal {
     try { this.usuario = JSON.parse(localStorage.getItem("leitura-coletiva:usuario")); } catch { this.usuario = null; }
     window.addEventListener("storage", (e) => {
       if (e.key && e.key.endsWith(":" + this.livroId)) this.ouvintes.forEach((cb) => cb());
+      if (e.key === "leitura-coletiva:fichas") this.ouvintes.forEach((cb) => cb("fichas"));
     });
     return this.usuario;
   }
@@ -493,6 +524,33 @@ class StoreLocal {
   }
 
   async listarTags() { return { tags: this.#ler("tags"), relacoes: this.#ler("relacoes") }; }
+
+  #fichas() { try { return JSON.parse(localStorage.getItem("leitura-coletiva:fichas")) || []; } catch { return []; } }
+  #gravarFichas(f) { localStorage.setItem("leitura-coletiva:fichas", JSON.stringify(f)); this.ouvintes.forEach((cb) => cb("fichas")); }
+  async listarFichas(grupoId) {
+    const eu = this.usuario?.id;
+    return this.#fichas().filter((f) => (f.grupo_id || null) === (grupoId || null) && (f.publica || f.autor_id === eu));
+  }
+  async criarFicha(dados) {
+    const todas = this.#fichas();
+    if (todas.some((f) => (f.grupo_id || null) === (dados.grupo_id || null) && f.numero === dados.numero)) {
+      const e = new Error("número ocupado"); e.ocupado = true; throw e;
+    }
+    const f = { palavras: [], fontes: [], titulo: "", texto: "", publica: false, ...dados,
+      id: crypto.randomUUID(), autor_id: this.usuario.id, autor_nome: this.usuario.nome, criado_em: new Date().toISOString(), editado_em: null };
+    this.#gravarFichas([...todas, f]);
+    return f;
+  }
+  async editarFicha(id, campos) {
+    const todas = this.#fichas();
+    const f = todas.find((x) => x.id === id && x.autor_id === this.usuario.id);
+    if (!f) throw new Error("Só quem escreveu a ficha pode mudá-la.");
+    const { numero, grupo_id, autor_id, ...resto } = campos;
+    Object.assign(f, resto, { editado_em: new Date().toISOString() });
+    this.#gravarFichas(todas);
+    return f;
+  }
+  async apagarFicha(id) { this.#gravarFichas(this.#fichas().filter((f) => !(f.id === id && f.autor_id === this.usuario.id))); }
 
   async criarTag(nome) {
     const tags = this.#ler("tags");

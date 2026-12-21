@@ -466,3 +466,63 @@ do $$ declare t text; begin
     exception when duplicate_object then null; end;
   end loop;
 end $$;
+
+-- ============================================================
+--  Parte 4: fichário (Zettelkasten). Cada ficha nasce pessoal e
+--  pode ser publicada no fichário do grupo.
+-- ============================================================
+create table if not exists public.fichas (
+  id          uuid primary key default gen_random_uuid(),
+  grupo_id    uuid references public.grupos (id) on delete cascade,   -- vazio = fichário das leituras abertas
+  numero      text not null check (numero ~ '^[0-9]+([a-z]+[0-9]+)*[a-z]*$'),
+  titulo      text not null default '' check (length(titulo) <= 200),
+  texto       text not null default '' check (length(texto) <= 20000),
+  palavras    text[] not null default '{}',
+  fontes      jsonb not null default '[]',   -- grifos de onde a ficha saiu: {anotacao_id, livro_id, titulo, pagina, trecho}
+  publica     boolean not null default false,
+  autor_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  autor_nome  text not null default '',
+  criado_em   timestamptz not null default now(),
+  editado_em  timestamptz
+);
+create unique index if not exists fichas_numero_unico
+  on public.fichas (coalesce(grupo_id, '00000000-0000-0000-0000-000000000000'::uuid), numero);
+
+create or replace function public.lc_ficha() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    new.autor_id := auth.uid();
+    select coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), split_part(u.email, '@', 1))
+      into new.autor_nome from auth.users u where u.id = auth.uid();
+    new.criado_em := now();
+  else
+    new.autor_id := old.autor_id;
+    new.autor_nome := old.autor_nome;
+    new.grupo_id := old.grupo_id;
+    new.numero := old.numero;
+    new.criado_em := old.criado_em;
+    new.editado_em := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists lc_ficha on public.fichas;
+create trigger lc_ficha before insert or update on public.fichas for each row execute function public.lc_ficha();
+
+grant select, insert, update, delete on public.fichas to authenticated;
+alter table public.fichas enable row level security;
+drop policy if exists "ler" on public.fichas;
+drop policy if exists "criar" on public.fichas;
+drop policy if exists "editar proprias" on public.fichas;
+drop policy if exists "apagar proprias" on public.fichas;
+create policy "ler" on public.fichas for select to authenticated
+  using (autor_id = auth.uid() or (publica and (grupo_id is null or public.lc_membro(grupo_id))));
+create policy "criar" on public.fichas for insert to authenticated
+  with check (autor_id = auth.uid() and (grupo_id is null or public.lc_membro(grupo_id)));
+create policy "editar proprias" on public.fichas for update to authenticated using (autor_id = auth.uid());
+create policy "apagar proprias" on public.fichas for delete to authenticated using (autor_id = auth.uid());
+
+do $$ begin
+  begin alter publication supabase_realtime add table public.fichas; exception when duplicate_object then null; end;
+end $$;
+alter table public.fichas replica identity full;

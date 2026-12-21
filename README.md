@@ -101,6 +101,16 @@ from public.grupos where codigo = 'CODIGO-DO-GRUPO'
 on conflict (id) do update set grupo_id = excluded.grupo_id;
 ```
 
+### 6. Fichário (Zettelkasten)
+
+Rode de novo o `supabase/schema.sql` (a parte 4 cria as fichas). No painel **Notas**, a aba **🗂 Fichas** é o fichário à maneira de Luhmann:
+
+- Em qualquer nota, **🗂 Levar para o fichário** cria uma ficha com aquele grifo como fonte.
+- Cada ficha tem um número de posição: **+ Ramificar** desenvolve a ideia numa ficha subordinada (1 → 1a → 1a1); **+ Seguir** continua no mesmo nível (1a → 1b).
+- Escreva `[[1a]]` no texto para ligar fichas distantes; cada ficha mostra as que a citam.
+- As palavras-chave formam o **Índice** (o registro de Luhmann).
+- A ficha nasce pessoal (🔒). **Publicar no grupo** a põe no fichário comum. Cada grupo tem o seu fichário, que reúne fichas de todas as leituras do grupo.
+
 ## Como usar (para o grupo)
 
 | Quero… | Como |

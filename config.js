@@ -2,8 +2,13 @@
 //  CONFIGURAÇÃO DO SITE  (edite este arquivo)
 // ============================================================
 window.LEITURA_CONFIG = {
-  // Nome que aparece no topo do site
-  titulo: "Theory of Society",
+  // Nome do site (tela de login)
+  nomeSite: "Leitura Coletiva",
+
+  // Leitura principal. Outras leituras podem ser adicionadas pelo próprio
+  // site (aba "Leituras", à esquerda) depois que o Supabase estiver configurado.
+  titulo: "Theory of Society, vol. 1",
+  autor: "Niklas Luhmann",
 
   // Identificador do livro. As notas ficam ligadas a ele.
   // Se trocar de livro, troque também este nome.

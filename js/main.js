@@ -1,14 +1,14 @@
 import { criarStore } from "./store.js";
 import { Livro } from "./book.js";
 import { Anotacoes } from "./annotations.js";
+import { PainelTags } from "./tags.js";
+import { BarraProgresso } from "./progresso.js";
+import { GavetaLeituras } from "./leituras.js";
 import { aviso } from "./util.js";
 
 const config = window.LEITURA_CONFIG || {};
 const store = criarStore(config);
 const $ = (s) => document.querySelector(s);
-
-document.title = config.titulo || "Leitura Coletiva";
-document.querySelectorAll(".titulo-site").forEach((t) => (t.textContent = config.titulo || "Leitura Coletiva"));
 
 let livro = null;
 let anotacoes = null;
@@ -17,6 +17,7 @@ let anotacoes = null;
 function mostrarLogin() {
   $("#leitor").hidden = true;
   $("#login").hidden = false;
+  document.querySelectorAll("#login .titulo-site").forEach((t) => (t.textContent = config.nomeSite || "Leitura Coletiva"));
   const form = $("#login-form");
   form.querySelector(".aviso-demo").hidden = !store.demo;
   form.querySelector(".alternar-cadastro").hidden = !(config.permitirCadastro || store.demo);
@@ -47,16 +48,15 @@ $("#login-form").addEventListener("submit", async (e) => {
   try {
     const email = form.email.value.trim();
     const senha = form.senha.value;
-    let u;
     if (modoCadastro) {
-      u = await store.cadastrar(form.nome.value.trim(), email, senha);
+      const u = await store.cadastrar(form.nome.value.trim(), email, senha);
       if (u && u.confirmar) {
         erro.textContent = "Conta criada. Enviamos um link para o seu e-mail: confirme e depois entre aqui.";
         alternarCadastro(false);
         return;
       }
     } else {
-      u = await store.entrar(email, senha);
+      await store.entrar(email, senha);
     }
     form.senha.value = "";
     await abrirLeitor();
@@ -73,6 +73,14 @@ $("#btn-sair").addEventListener("click", async () => {
 });
 
 // ------------------------------------------------------------ leitor
+async function escolherLeitura() {
+  const leituras = await store.listarLeituras();
+  const pedida = new URLSearchParams(location.search).get("leitura") || localStorage.getItem("leitura-coletiva:ultima");
+  const atual = leituras.find((l) => l.id === pedida) || leituras[0];
+  localStorage.setItem("leitura-coletiva:ultima", atual.id);
+  return { leituras, atual };
+}
+
 async function abrirLeitor() {
   $("#login").hidden = true;
   $("#leitor").hidden = false;
@@ -80,35 +88,61 @@ async function abrirLeitor() {
   $("#usuario-nome").textContent = store.usuario?.nome || "";
   if (livro) return;
 
+  const { leituras, atual } = await escolherLeitura();
+  store.definirLivro(atual.id);
+  document.title = atual.titulo;
+  $("#titulo-leitura").textContent = atual.titulo;
+  $("#titulo-leitura").title = atual.autor ? `${atual.titulo} — ${atual.autor}` : atual.titulo;
+  new GavetaLeituras({ store, el: $("#gaveta-leituras"), botao: $("#btn-leituras"), atual, leituras });
+
   livro = new Livro({
     palco: $("#palco"),
     livro: $("#livro"),
+    rolagem: $("#rolagem"),
     margemEsq: $(".margem-esq"),
     margemDir: $(".margem-dir"),
+    chave: atual.id,
   });
   anotacoes = new Anotacoes({
     livro, store,
     palco: $("#palco"),
-    margemEsq: $(".margem-esq"),
-    margemDir: $(".margem-dir"),
     barra: $("#barra-selecao"),
     painel: $("#painel"),
     painelLista: $("#painel-lista"),
     contador: $("#contador-notas"),
     filtroAutor: $("#filtro-autor"),
     filtroCores: $("#filtro-cores"),
+    filtroTag: $("#filtro-tag"),
   });
+  const painelTags = new PainelTags({ anotacoes, store, container: $("#painel-tags") });
+
+  // abas do painel
+  const trocarAba = (aba) => {
+    document.querySelectorAll("#painel .aba").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
+    document.querySelectorAll("#painel .aba-conteudo").forEach((c) => (c.hidden = c.dataset.aba !== aba));
+    if (aba === "tags") painelTags.renderizar();
+  };
+  anotacoes.aoTrocarAba = trocarAba;
+  document.querySelectorAll("#painel .aba").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
+  trocarAba("notas");
 
   const atualizarNav = () => {
     $("#indicador-pagina").textContent = livro.textoIndicador();
     $("#btn-anterior").disabled = !livro.podeVoltar();
     $("#btn-proxima").disabled = !livro.podeAvancar();
   };
+  const atualizarModo = () => {
+    $("#modo-livro").classList.toggle("ligado", livro.modo === "livro");
+    $("#modo-rolagem").classList.toggle("ligado", livro.modo === "rolagem");
+    $("#zoom-valor").textContent = Math.round(livro.zoom * 100) + "%";
+    atualizarNav();
+  };
   livro.on("mudanca", atualizarNav);
+  livro.on("layout", atualizarModo);
 
   try {
-    const fonte = await store.abrirPdf(config.pdf || "livros/exemplo.pdf");
-    await livro.abrir(fonte);
+    const bytes = await store.abrirPdf(atual.pdf);
+    await livro.abrir(bytes);
     $("#carregando").hidden = true;
   } catch (e) {
     console.error(e);
@@ -116,22 +150,72 @@ async function abrirLeitor() {
     return;
   }
 
+  const barra = new BarraProgresso({ livro, store, el: $("#barra-progresso") });
+  barra.carregar();
   await anotacoes.carregar();
-  store.assinar(() => anotacoes.agendarRecarga());
+  store.assinar((tabela) => {
+    if (tabela === "progresso") barra.carregar();
+    else anotacoes.agendarRecarga();
+  });
 
   $("#btn-anterior").addEventListener("click", () => livro.voltar());
   $("#btn-proxima").addEventListener("click", () => livro.avancar());
-  $("#btn-notas").addEventListener("click", () => (($("#painel").hidden) ? anotacoes.abrirPainel() : anotacoes.fecharPainel()));
+  $("#modo-livro").addEventListener("click", () => livro.definirModo("livro"));
+  $("#modo-rolagem").addEventListener("click", () => livro.definirModo("rolagem"));
+  $("#zoom-mais").addEventListener("click", () => livro.aumentarZoom());
+  $("#zoom-menos").addEventListener("click", () => livro.diminuirZoom());
+  $("#zoom-valor").addEventListener("click", () => livro.definirZoom(1));
+  $("#btn-notas").addEventListener("click", () => ($("#painel").hidden ? anotacoes.abrirPainel() : anotacoes.fecharPainel()));
   $("#fechar-painel").addEventListener("click", () => anotacoes.fecharPainel());
   document.addEventListener("keydown", (e) => {
     if (e.target.closest("textarea, input, select")) return;
-    if (e.key === "ArrowRight" || e.key === "PageDown") livro.avancar();
-    if (e.key === "ArrowLeft" || e.key === "PageUp") livro.voltar();
+    if (e.key === "ArrowRight" || (e.key === "PageDown" && livro.modo === "livro")) livro.avancar();
+    if (e.key === "ArrowLeft" || (e.key === "PageUp" && livro.modo === "livro")) livro.voltar();
+    if ((e.ctrlKey || e.metaKey) && (e.key === "=" || e.key === "+")) { e.preventDefault(); livro.aumentarZoom(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === "-") { e.preventDefault(); livro.diminuirZoom(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === "0") { e.preventDefault(); livro.definirZoom(1); }
   });
+
+  instalarExportacao(atual);
 
   // abrir no link de uma nota: ...#nota=<id>
   const m = location.hash.match(/nota=([\w-]+)/);
   if (m) anotacoes.ativar(m[1], { rolarPagina: true });
+}
+
+function instalarExportacao(leitura) {
+  const modal = $("#modal-exportar");
+  const form = $("#form-exportar");
+  const status = form.querySelector(".form-status");
+  const fechar = () => (modal.hidden = true);
+  $("#btn-exportar").addEventListener("click", () => { status.textContent = ""; modal.hidden = false; });
+  $("#cancelar-exportar").addEventListener("click", fechar);
+  modal.addEventListener("click", (e) => { if (e.target === modal) fechar(); });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const escopo = form.escopo.value;
+    const eu = store.usuario?.id;
+    const lista = anotacoes.dados.filter((a) =>
+      escopo === "minhas" ? a.autor_id === eu : escopo === "filtro" ? anotacoes.passaFiltro(a) : true);
+    if (!lista.length) { status.textContent = "Não há anotações para exportar com essa escolha."; return; }
+    const botao = form.querySelector("button[type=submit]");
+    botao.disabled = true;
+    status.textContent = `Preparando o PDF com ${lista.length} anotaç${lista.length === 1 ? "ão" : "ões"}…`;
+    try {
+      const { exportarPdf } = await import("./export.js");
+      await exportarPdf({
+        bytes: livro.bytes, anotacoes: lista, titulo: leitura.titulo,
+        nomeTag: (id) => anotacoes.tagPorId(id)?.nome,
+      });
+      status.textContent = "Pronto! O download deve começar.";
+      setTimeout(fechar, 1500);
+    } catch (err) {
+      console.error(err);
+      status.textContent = "Não foi possível exportar: " + (err.message || err);
+    } finally {
+      botao.disabled = false;
+    }
+  });
 }
 
 // ------------------------------------------------------------ início

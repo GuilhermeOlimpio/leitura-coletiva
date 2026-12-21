@@ -13,16 +13,38 @@ function nomeDoUsuario(user) {
   return m.display_name || (user.email || "").split("@")[0];
 }
 
+// A leitura do config.js sempre aparece na lista, mesmo sem estar no banco.
+function leituraDoConfig(config) {
+  return {
+    id: config.livroId || "exemplo",
+    titulo: config.titulo || "Leitura",
+    autor: config.autor || "",
+    pdf: config.pdf || "livros/exemplo.pdf",
+    criado_por: null,
+    criado_em: "1970-01-01T00:00:00Z",
+    doConfig: true,
+  };
+}
+
+export function slug(texto) {
+  return (texto || "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "leitura";
+}
+
 // ------------------------------------------------------------
 //  Supabase
 // ------------------------------------------------------------
 class StoreSupabase {
   constructor(config) {
     this.demo = false;
+    this.config = config;
     this.livroId = config.livroId;
     this.sb = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
     this.usuario = null;
   }
+
+  definirLivro(id) { this.livroId = id; }
 
   async iniciar() {
     const { data } = await this.sb.auth.getSession();
@@ -56,9 +78,7 @@ class StoreSupabase {
       email, password: senha, options: { data: { display_name: nome } },
     });
     if (error) throw traduzirErro(error);
-    if (!data.session) {
-      return { confirmar: true };
-    }
+    if (!data.session) return { confirmar: true };
     this.usuario = this.#mapear(data.user);
     return this.usuario;
   }
@@ -68,27 +88,65 @@ class StoreSupabase {
     this.usuario = null;
   }
 
+  // ---------------- leituras
+  async listarLeituras() {
+    const base = leituraDoConfig(this.config);
+    const { data, error } = await this.sb.from("leituras").select("*").order("criado_em");
+    if (error) {
+      // banco ainda sem a tabela (script antigo): segue só com o livro do config.js
+      console.warn("leituras:", error.message);
+      return [base];
+    }
+    return [base, ...data.filter((l) => l.id !== base.id)];
+  }
+
+  async criarLeitura({ titulo, autor, arquivo }) {
+    let id = slug(titulo);
+    const existentes = new Set((await this.listarLeituras()).map((l) => l.id));
+    for (let i = 2; existentes.has(id); i++) id = slug(titulo).slice(0, 46) + "-" + i;
+    const caminho = `${id}.pdf`;
+    const up = await this.sb.storage.from("livros").upload(caminho, arquivo, { contentType: "application/pdf", upsert: false });
+    if (up.error) throw new Error("Falha ao enviar o PDF: " + up.error.message);
+    const { data, error } = await this.sb.from("leituras")
+      .insert({ id, titulo, autor, pdf: `storage:livros/${caminho}` }).select().single();
+    if (error) throw error;
+    return data;
+  }
+
+  async apagarLeitura(id) {
+    const { error } = await this.sb.from("leituras").delete().eq("id", id);
+    if (error) throw error;
+  }
+
   async abrirPdf(caminho) {
     // "storage:bucket/arquivo.pdf" baixa do Supabase Storage (privado, exige login)
     if (caminho.startsWith("storage:")) {
       const resto = caminho.slice(8);
       const i = resto.indexOf("/");
       const { data, error } = await this.sb.storage.from(resto.slice(0, i)).download(resto.slice(i + 1));
-      if (error) throw new Error("Não foi possível baixar o PDF do Storage: " + error.message);
-      return { data: new Uint8Array(await data.arrayBuffer()) };
+      if (error) throw new Error("Não foi possível baixar o PDF do Storage: " + (error.message || "arquivo não encontrado"));
+      return new Uint8Array(await data.arrayBuffer());
     }
-    return { url: caminho };
+    return baixar(caminho);
   }
 
+  // ---------------- anotações
   async listar() {
-    const { data, error } = await this.sb
+    let r = await this.sb
       .from("anotacoes")
-      .select("*, respostas(*)")
+      .select("*, respostas(*), anotacao_tags(tag_id, criado_por)")
       .eq("livro_id", this.livroId)
       .order("criado_em", { ascending: true });
-    if (error) throw error;
-    for (const a of data) a.respostas.sort((x, y) => x.criado_em.localeCompare(y.criado_em));
-    return data;
+    if (r.error && /anotacao_tags/.test(r.error.message)) {
+      r = await this.sb.from("anotacoes").select("*, respostas(*)").eq("livro_id", this.livroId).order("criado_em");
+    }
+    if (r.error) throw r.error;
+    for (const a of r.data) {
+      a.respostas.sort((x, y) => x.criado_em.localeCompare(y.criado_em));
+      a.tags = (a.anotacao_tags || []).map((t) => ({ tag_id: t.tag_id, criado_por: t.criado_por }));
+      delete a.anotacao_tags;
+    }
+    return r.data;
   }
 
   async criar(dados) {
@@ -98,6 +156,7 @@ class StoreSupabase {
       .select("*, respostas(*)")
       .single();
     if (error) throw error;
+    data.tags = [];
     return data;
   }
 
@@ -112,11 +171,7 @@ class StoreSupabase {
   }
 
   async responder(anotacaoId, texto) {
-    const { data, error } = await this.sb
-      .from("respostas")
-      .insert({ anotacao_id: anotacaoId, texto })
-      .select()
-      .single();
+    const { data, error } = await this.sb.from("respostas").insert({ anotacao_id: anotacaoId, texto }).select().single();
     if (error) throw error;
     return data;
   }
@@ -126,18 +181,99 @@ class StoreSupabase {
     if (error) throw error;
   }
 
+  // ---------------- tags
+  async listarTags() {
+    const [t, r] = await Promise.all([
+      this.sb.from("tags").select("*").eq("livro_id", this.livroId).order("nome"),
+      this.sb.from("tag_relacoes").select("*").eq("livro_id", this.livroId).order("criado_em"),
+    ]);
+    if (t.error) { console.warn("tags:", t.error.message); return { tags: [], relacoes: [], indisponivel: true }; }
+    return { tags: t.data, relacoes: r.data || [] };
+  }
+
+  async criarTag(nome) {
+    const { data, error } = await this.sb.from("tags").insert({ livro_id: this.livroId, nome }).select().single();
+    if (error) {
+      if (error.code === "23505") {
+        const { data: ex } = await this.sb.from("tags").select("*").eq("livro_id", this.livroId).ilike("nome", nome).maybeSingle();
+        if (ex) return ex;
+      }
+      throw error;
+    }
+    return data;
+  }
+
+  async apagarTag(id) {
+    const { error } = await this.sb.from("tags").delete().eq("id", id);
+    if (error) throw error;
+  }
+
+  async marcarTag(anotacaoId, tagId) {
+    const { error } = await this.sb.from("anotacao_tags").insert({ anotacao_id: anotacaoId, tag_id: tagId });
+    if (error && error.code !== "23505") throw error;
+  }
+
+  async desmarcarTag(anotacaoId, tagId) {
+    const { error } = await this.sb.from("anotacao_tags").delete().eq("anotacao_id", anotacaoId).eq("tag_id", tagId);
+    if (error) throw error;
+  }
+
+  async criarRelacao(origem, destino, tipo) {
+    const { data, error } = await this.sb.from("tag_relacoes")
+      .insert({ livro_id: this.livroId, origem, destino, tipo }).select().single();
+    if (error) {
+      if (error.code === "23505") throw new Error("Essa relação já existe.");
+      throw error;
+    }
+    return data;
+  }
+
+  async apagarRelacao(id) {
+    const { error } = await this.sb.from("tag_relacoes").delete().eq("id", id);
+    if (error) throw error;
+  }
+
+  // ---------------- progresso
+  async salvarProgresso(paginaAtual, paginaMax, total) {
+    const { error } = await this.sb.from("progresso").upsert(
+      { livro_id: this.livroId, pagina_atual: paginaAtual, pagina_max: paginaMax, total, usuario_id: this.usuario.id },
+      { onConflict: "usuario_id,livro_id" }
+    );
+    if (error) console.warn("progresso:", error.message);
+  }
+
+  async listarProgresso() {
+    const { data, error } = await this.sb.from("progresso").select("*").eq("livro_id", this.livroId);
+    if (error) { console.warn("progresso:", error.message); return []; }
+    return data;
+  }
+
+  async meusProgressos() {
+    const { data, error } = await this.sb.from("progresso").select("*").eq("usuario_id", this.usuario.id);
+    if (error) return [];
+    return data;
+  }
+
   // Avisa quando alguém do grupo cria, edita ou apaga algo.
   assinar(cb) {
+    if (this.canal) this.sb.removeChannel(this.canal);
     const filtro = `livro_id=eq.${this.livroId}`;
-    this.canal = this.sb
-      .channel("livro-" + this.livroId)
-      .on("postgres_changes", { event: "*", schema: "public", table: "anotacoes", filter: filtro }, cb)
-      .on("postgres_changes", { event: "*", schema: "public", table: "respostas", filter: filtro }, cb)
-      // eventos de exclusão não aceitam filtro no Supabase Realtime
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "anotacoes" }, cb)
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "respostas" }, cb)
-      .subscribe();
+    let canal = this.sb.channel("livro-" + this.livroId);
+    for (const t of ["anotacoes", "respostas", "anotacao_tags", "tags", "tag_relacoes", "progresso"]) {
+      canal = canal.on("postgres_changes", { event: "*", schema: "public", table: t, filter: filtro }, () => cb(t));
+    }
+    // eventos de exclusão não aceitam filtro no Supabase Realtime
+    for (const t of ["anotacoes", "respostas", "anotacao_tags", "tags", "tag_relacoes"]) {
+      canal = canal.on("postgres_changes", { event: "DELETE", schema: "public", table: t }, () => cb(t));
+    }
+    this.canal = canal.subscribe();
   }
+}
+
+async function baixar(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Não foi possível baixar o PDF (${r.status}).`);
+  return new Uint8Array(await r.arrayBuffer());
 }
 
 function traduzirErro(error) {
@@ -161,15 +297,20 @@ function traduzirErro(error) {
 class StoreLocal {
   constructor(config) {
     this.demo = true;
+    this.config = config;
     this.livroId = config.livroId;
-    this.chave = "leitura-coletiva:" + config.livroId;
     this.usuario = null;
     this.ouvintes = [];
   }
 
+  definirLivro(id) { this.livroId = id; }
+  #chave(nome) { return `leitura-coletiva:${nome}:${this.livroId}`; }
+
   async iniciar() {
     try { this.usuario = JSON.parse(localStorage.getItem("leitura-coletiva:usuario")); } catch { this.usuario = null; }
-    window.addEventListener("storage", (e) => { if (e.key === this.chave) this.ouvintes.forEach((cb) => cb()); });
+    window.addEventListener("storage", (e) => {
+      if (e.key && e.key.endsWith(":" + this.livroId)) this.ouvintes.forEach((cb) => cb());
+    });
     return this.usuario;
   }
 
@@ -189,25 +330,33 @@ class StoreLocal {
     this.usuario = null;
   }
 
+  async listarLeituras() { return [leituraDoConfig(this.config)]; }
+  async criarLeitura() { throw new Error("No modo demonstração não dá para adicionar leituras. Configure o Supabase."); }
+  async apagarLeitura() {}
+
   async abrirPdf(caminho) {
     // sem servidor não há como ler o Storage: mostra o livro de exemplo
-    if (caminho.startsWith("storage:")) return { url: "livros/exemplo.pdf" };
-    return { url: caminho };
+    if (caminho.startsWith("storage:")) caminho = "livros/exemplo.pdf";
+    return baixar(caminho);
   }
 
-  #ler() {
-    try { return JSON.parse(localStorage.getItem(this.chave)) || []; } catch { return []; }
+  #ler(nome = "anotacoes") {
+    try { return JSON.parse(localStorage.getItem(this.#chave(nome))) || []; } catch { return []; }
   }
-  #gravar(lista) { localStorage.setItem(this.chave, JSON.stringify(lista)); }
+  #gravar(lista, nome = "anotacoes") { localStorage.setItem(this.#chave(nome), JSON.stringify(lista)); }
   #id() { return (crypto.randomUUID && crypto.randomUUID()) || String(Date.now() + Math.random()); }
 
-  async listar() { return this.#ler(); }
+  async listar() {
+    const lista = this.#ler();
+    for (const a of lista) a.tags ||= [];
+    return lista;
+  }
 
   async criar(dados) {
     const lista = this.#ler();
     const a = {
       ...dados, id: this.#id(), livro_id: this.livroId, autor_id: this.usuario.id,
-      autor_nome: this.usuario.nome, criado_em: new Date().toISOString(), editado_em: null, respostas: [],
+      autor_nome: this.usuario.nome, criado_em: new Date().toISOString(), editado_em: null, respostas: [], tags: [],
     };
     lista.push(a);
     this.#gravar(lista);
@@ -217,7 +366,10 @@ class StoreLocal {
   async editar(id, campos) {
     const lista = this.#ler();
     const a = lista.find((x) => x.id === id);
-    if (a) Object.assign(a, campos, { editado_em: new Date().toISOString() });
+    if (a) {
+      if (a.nota && campos.nota !== undefined && campos.nota !== a.nota) a.editado_em = new Date().toISOString();
+      Object.assign(a, campos);
+    }
     this.#gravar(lista);
   }
 
@@ -241,5 +393,66 @@ class StoreLocal {
     this.#gravar(lista);
   }
 
-  assinar(cb) { this.ouvintes.push(cb); }
+  async listarTags() { return { tags: this.#ler("tags"), relacoes: this.#ler("relacoes") }; }
+
+  async criarTag(nome) {
+    const tags = this.#ler("tags");
+    const ex = tags.find((t) => t.nome.toLowerCase() === nome.toLowerCase());
+    if (ex) return ex;
+    const t = { id: this.#id(), livro_id: this.livroId, nome, criado_por: this.usuario.id, criado_em: new Date().toISOString() };
+    tags.push(t);
+    this.#gravar(tags, "tags");
+    return t;
+  }
+
+  async apagarTag(id) {
+    this.#gravar(this.#ler("tags").filter((t) => t.id !== id), "tags");
+    this.#gravar(this.#ler("relacoes").filter((r) => r.origem !== id && r.destino !== id), "relacoes");
+    const lista = this.#ler();
+    for (const a of lista) a.tags = (a.tags || []).filter((t) => t.tag_id !== id);
+    this.#gravar(lista);
+  }
+
+  async marcarTag(anotacaoId, tagId) {
+    const lista = this.#ler();
+    const a = lista.find((x) => x.id === anotacaoId);
+    a.tags ||= [];
+    if (!a.tags.some((t) => t.tag_id === tagId)) a.tags.push({ tag_id: tagId, criado_por: this.usuario.id });
+    this.#gravar(lista);
+  }
+
+  async desmarcarTag(anotacaoId, tagId) {
+    const lista = this.#ler();
+    const a = lista.find((x) => x.id === anotacaoId);
+    if (a) a.tags = (a.tags || []).filter((t) => t.tag_id !== tagId);
+    this.#gravar(lista);
+  }
+
+  async criarRelacao(origem, destino, tipo) {
+    const rel = this.#ler("relacoes");
+    if (rel.some((r) => r.origem === origem && r.destino === destino && r.tipo === tipo)) throw new Error("Essa relação já existe.");
+    const r = { id: this.#id(), livro_id: this.livroId, origem, destino, tipo, criado_por: this.usuario.id, criado_em: new Date().toISOString() };
+    rel.push(r);
+    this.#gravar(rel, "relacoes");
+    return r;
+  }
+
+  async apagarRelacao(id) { this.#gravar(this.#ler("relacoes").filter((r) => r.id !== id), "relacoes"); }
+
+  async salvarProgresso(paginaAtual, paginaMax, total) {
+    const todos = this.#ler("progresso");
+    const antigo = todos.find((p) => p.usuario_id === this.usuario.id);
+    const lista = todos.filter((p) => p.usuario_id !== this.usuario.id);
+    lista.push({
+      usuario_id: this.usuario.id, usuario_nome: this.usuario.nome, livro_id: this.livroId,
+      pagina_atual: paginaAtual, pagina_max: Math.max(paginaMax, antigo?.pagina_max || 1), total,
+      atualizado_em: new Date().toISOString(),
+    });
+    this.#gravar(lista, "progresso");
+  }
+
+  async listarProgresso() { return this.#ler("progresso"); }
+  async meusProgressos() { return this.#ler("progresso").filter((p) => p.usuario_id === this.usuario.id); }
+
+  assinar(cb) { this.ouvintes = [cb]; }
 }

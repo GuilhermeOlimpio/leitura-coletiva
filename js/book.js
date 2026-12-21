@@ -1,5 +1,7 @@
-// O livro: renderiza o PDF com pdf.js, mostra uma ou duas páginas com lombada
-// e vira as folhas arrastando a borda com o mouse (ou com o dedo).
+// O livro: renderiza o PDF com pdf.js em dois modos.
+//  - "livro": uma ou duas páginas com lombada, virando as folhas com o mouse.
+//  - "rolagem": uma página embaixo da outra, rolando para continuar a leitura.
+// Os dois modos aceitam zoom.
 
 import * as pdfjsLib from "../vendor/pdfjs/pdf.min.mjs";
 
@@ -7,13 +9,16 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.min
 const BASE_PDFJS = new URL("../vendor/pdfjs/", import.meta.url).href;
 
 const DURACAO = 650; // ms de uma virada completa
+export const NIVEIS_ZOOM = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
 export class Livro {
-  constructor({ palco, livro, margemEsq, margemDir }) {
+  constructor({ palco, livro, rolagem, margemEsq, margemDir, chave }) {
     this.palco = palco;
     this.el = livro;
+    this.rolagem = rolagem;
     this.margemEsq = margemEsq;
     this.margemDir = margemDir;
+    this.chave = chave || location.pathname;
     this.slotEsq = livro.querySelector(".slot-esq");
     this.slotDir = livro.querySelector(".slot-dir");
     this.folha = livro.querySelector(".folha");
@@ -24,16 +29,20 @@ export class Livro {
     this.atual = 1;
     this.dupla = true;
     this.virada = null;
-    this.ouvintes = { mudanca: [], paginaCriada: [] };
+    this.ouvintes = { mudanca: [], paginaCriada: [], layout: [] };
     this.chaveTamanho = "";
+    this.modo = localStorage.getItem("leitura-coletiva:modo") || (window.innerWidth < 700 ? "rolagem" : "livro");
+    this.zoom = parseFloat(localStorage.getItem("leitura-coletiva:zoom:" + this.modo) || "1") || 1;
   }
 
   on(ev, cb) { this.ouvintes[ev].push(cb); }
   #emitir(ev, ...args) { this.ouvintes[ev].forEach((cb) => cb(...args)); }
 
-  async abrir(fonte) {
+  async abrir(bytes) {
+    this.bytes = bytes;
+    // o pdf.js toma posse do buffer; guardamos uma cópia para exportar depois
     this.pdf = await pdfjsLib.getDocument({
-      ...fonte,
+      data: bytes.slice(),
       cMapUrl: BASE_PDFJS + "cmaps/",
       cMapPacked: true,
       standardFontDataUrl: BASE_PDFJS + "standard_fonts/",
@@ -50,23 +59,55 @@ export class Livro {
     this.#instalarEventos();
   }
 
-  #chavePagina() { return "leitura-coletiva:pagina:" + location.pathname; }
+  #chavePagina() { return "leitura-coletiva:pagina:" + this.chave; }
+
+  // ---------------------------------------------------------- modo e zoom
+  definirModo(modo) {
+    if (modo === this.modo) return;
+    this.#cancelarVirada();
+    this.modo = modo;
+    localStorage.setItem("leitura-coletiva:modo", modo);
+    this.zoom = parseFloat(localStorage.getItem("leitura-coletiva:zoom:" + modo) || "1") || 1;
+    this.layout();
+  }
+
+  definirZoom(z) {
+    z = Math.min(3, Math.max(0.5, Math.round(z * 100) / 100));
+    if (z === this.zoom) return;
+    this.zoom = z;
+    localStorage.setItem("leitura-coletiva:zoom:" + this.modo, String(z));
+    this.layout();
+  }
+
+  aumentarZoom() { this.definirZoom(NIVEIS_ZOOM.find((n) => n > this.zoom + 0.001) ?? 3); }
+  diminuirZoom() { this.definirZoom([...NIVEIS_ZOOM].reverse().find((n) => n < this.zoom - 0.001) ?? 0.5); }
 
   // ---------------------------------------------------------- layout
   layout() {
+    const rolando = this.modo === "rolagem";
+    this.palco.classList.toggle("modo-rolagem", rolando);
+    this.palco.classList.toggle("modo-livro", !rolando);
     const W = this.palco.clientWidth;
     const H = this.palco.clientHeight;
-    const altDisp = Math.max(200, H - 48);
     const a = this.proporcao;
+    const z = this.zoom;
+    let mW, pw, dupla = false;
 
-    let mW = W >= 1250 ? 270 : W >= 1000 ? 210 : 0;
-    let pw = Math.min(altDisp * a, (W - 2 * mW - 70) / 2);
-    let dupla = W >= 900 && pw >= 250 && W > H * 0.9;
-    if (!dupla) {
-      mW = W >= 780 ? Math.min(300, W * 0.3) : 0;
-      pw = Math.min(altDisp * a, W - mW - 50);
+    if (rolando) {
+      mW = W >= 780 ? Math.min(320, Math.max(230, W * 0.26)) : 0;
+      pw = Math.min(W - mW - 50, 860) * z;
+    } else {
+      const altDisp = Math.max(200, H - 48);
+      mW = W >= 1250 ? 270 : W >= 1000 ? 210 : 0;
+      pw = Math.min(altDisp * a, (W - 2 * mW - 70) / 2);
+      dupla = W >= 900 && pw >= 250 && W > H * 0.9;
+      if (!dupla) {
+        mW = W >= 780 ? Math.min(300, W * 0.3) : 0;
+        pw = Math.min(altDisp * a, W - mW - 50);
+      }
+      pw *= z;
     }
-    pw = Math.floor(pw);
+    pw = Math.max(120, Math.floor(pw));
     const ph = Math.floor(pw / a);
 
     this.dupla = dupla;
@@ -75,8 +116,10 @@ export class Livro {
     this.larguraMargem = mW;
     this.el.classList.toggle("dupla", dupla);
     this.el.classList.toggle("simples", !dupla);
-    this.el.style.setProperty("--pw", pw + "px");
-    this.el.style.setProperty("--ph", ph + "px");
+    for (const alvo of [this.el, this.rolagem]) {
+      alvo.style.setProperty("--pw", pw + "px");
+      alvo.style.setProperty("--ph", ph + "px");
+    }
     this.palco.style.setProperty("--margem", mW + "px");
     this.palco.classList.toggle("sem-margem", mW === 0);
     this.palco.classList.toggle("modo-dupla", dupla);
@@ -87,25 +130,52 @@ export class Livro {
       for (const item of this.cache.values()) item.velho = true;
     }
     this.#cancelarVirada();
-    this.#montar();
+    if (rolando) {
+      this.slotEsq.replaceChildren();
+      this.slotDir.replaceChildren();
+      this.#montarRolagem();
+    } else {
+      this.observador?.disconnect();
+      this.rolagem.replaceChildren();
+      this.#montar();
+      // com zoom, começa com o livro centralizado
+      this.palco.scrollTo((this.palco.scrollWidth - this.palco.clientWidth) / 2, 0);
+    }
+    this.#emitir("layout");
   }
 
   // ---------------------------------------------------------- páginas
-  // Quais páginas aparecem para uma página-âncora.
   #visiveis(num = this.atual) {
-    if (!this.dupla) return { esq: null, dir: num };
+    if (this.modo === "rolagem" || !this.dupla) return { esq: null, dir: num };
     const s = Math.floor(num / 2);
     const esq = 2 * s >= 1 ? 2 * s : null;
     const dir = 2 * s + 1 <= this.total ? 2 * s + 1 : null;
     return { esq, dir };
   }
 
+  // Páginas na tela, com a margem onde ficam as notas de cada uma.
   paginasVisiveis() {
+    if (this.modo === "rolagem") {
+      const out = [];
+      for (const linha of this.rolagem.querySelectorAll(".linha-pagina.montada")) {
+        const num = Number(linha.dataset.pagina);
+        const el = this.cache.get(num)?.el;
+        if (el) out.push({ num, lado: "unica", el, margem: linha.querySelector(".margem") });
+      }
+      return out;
+    }
     const v = this.#visiveis();
     const out = [];
-    if (v.esq) out.push({ num: v.esq, lado: "esq", el: this.cache.get(v.esq)?.el });
-    if (v.dir) out.push({ num: v.dir, lado: this.dupla ? "dir" : "unica", el: this.cache.get(v.dir)?.el });
+    if (v.esq) out.push({ num: v.esq, lado: "esq", el: this.cache.get(v.esq)?.el, margem: this.margemEsq });
+    if (v.dir) out.push({ num: v.dir, lado: this.dupla ? "dir" : "unica", el: this.cache.get(v.dir)?.el, margem: this.margemDir });
     return out;
+  }
+
+  // Página mais adiantada que está na tela (para o progresso de leitura).
+  paginaMaisAdiantada() {
+    if (this.modo === "rolagem") return this.atual;
+    const v = this.#visiveis();
+    return v.dir || v.esq || this.atual;
   }
 
   elementoDaPagina(num) { return this.cache.get(num)?.el || null; }
@@ -154,7 +224,10 @@ export class Livro {
     miolo.style.setProperty("--scale-round-x", "1px");
     miolo.style.setProperty("--scale-round-y", "1px");
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    // limita o tamanho do canvas em zoom alto (memória do navegador)
+    let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const maxPx = 16e6;
+    if (vp.width * vp.height * dpr * dpr > maxPx) dpr = Math.sqrt(maxPx / (vp.width * vp.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.floor(vp.width * dpr);
     canvas.height = Math.floor(vp.height * dpr);
@@ -176,9 +249,10 @@ export class Livro {
   }
 
   #limparCache() {
-    if (this.cache.size <= 14) return;
+    const limite = this.modo === "rolagem" ? 24 : 14;
+    if (this.cache.size <= limite) return;
     for (const [num, item] of this.cache) {
-      if (this.cache.size <= 14) break;
+      if (this.cache.size <= limite) break;
       if (!item.el.isConnected && Math.abs(num - this.atual) > 3) {
         item.token = null;
         item.tarefa?.cancel();
@@ -193,6 +267,8 @@ export class Livro {
     slot.replaceChildren(el);
   }
 
+  #salvarPosicao() { localStorage.setItem(this.#chavePagina(), String(this.atual)); }
+
   #montar() {
     const v = this.#visiveis();
     this.folha.hidden = true;
@@ -206,7 +282,7 @@ export class Livro {
     }
     this.#atualizarEspessura();
     this.#preCarregar();
-    localStorage.setItem(this.#chavePagina(), String(this.atual));
+    this.#salvarPosicao();
     this.#emitir("mudanca");
   }
 
@@ -222,7 +298,10 @@ export class Livro {
     const ultimo = v.dir || v.esq;
     const primeiro = v.esq || v.dir;
     const extra = this.dupla ? [ultimo + 1, ultimo + 2, primeiro - 1, primeiro - 2] : [ultimo + 1, primeiro - 1];
-    setTimeout(() => extra.forEach((n) => { if (n >= 1 && n <= this.total) this.#pagina(n); }), 300);
+    setTimeout(() => {
+      if (this.modo !== "livro") return;
+      extra.forEach((n) => { if (n >= 1 && n <= this.total) this.#pagina(n); });
+    }, 300);
   }
 
   #atualizarEspessura() {
@@ -238,18 +317,88 @@ export class Livro {
     return (ps.length > 1 ? `p. ${ps[0]}–${ps[1]}` : `p. ${ps[0]}`) + ` de ${this.total}`;
   }
 
+  // ---------------------------------------------------------- modo rolagem
+  #montarRolagem() {
+    this.observador?.disconnect();
+    const frag = document.createDocumentFragment();
+    for (let n = 1; n <= this.total; n++) {
+      const linha = document.createElement("div");
+      linha.className = "linha-pagina";
+      linha.dataset.pagina = n;
+      linha.innerHTML = `<div class="caixa-pagina"></div><aside class="margem margem-pagina" aria-label="Notas da página ${n}"></aside>`;
+      frag.append(linha);
+    }
+    this.rolagem.replaceChildren(frag);
+    this.observador = new IntersectionObserver((entradas) => {
+      let mudou = false;
+      for (const e of entradas) {
+        const linha = e.target;
+        const num = Number(linha.dataset.pagina);
+        const caixa = linha.firstElementChild;
+        if (e.isIntersecting) {
+          if (!linha.classList.contains("montada")) {
+            linha.classList.add("montada");
+            this.#colocar(caixa, this.#pagina(num), "unica");
+            mudou = true;
+          }
+        } else if (linha.classList.contains("montada")) {
+          linha.classList.remove("montada");
+          caixa.replaceChildren();
+          linha.querySelector(".margem").replaceChildren();
+        }
+      }
+      if (mudou) { this.#emitirRolagem(); this.#aoRolar(); }
+    }, { root: this.palco, rootMargin: "1200px 0px" });
+    this.rolagem.querySelectorAll(".linha-pagina").forEach((l) => this.observador.observe(l));
+    this.#rolarAte(this.atual, false);
+  }
+
+  #emitirRolagem() {
+    clearTimeout(this.timerRolagem);
+    this.timerRolagem = setTimeout(() => this.#emitir("mudanca"), 60);
+  }
+
+  #rolarAte(num, suave) {
+    const linha = this.rolagem.querySelector(`.linha-pagina[data-pagina="${num}"]`);
+    if (!linha) return;
+    const topo = this.rolagem.offsetTop + linha.offsetTop - 12;
+    this.ignorarRolagemAte = performance.now() + (suave ? 700 : 100);
+    this.palco.scrollTo({ top: topo, behavior: suave ? "smooth" : "auto" });
+    this.atual = num;
+    this.#salvarPosicao();
+    this.#emitirRolagem();
+  }
+
+  #aoRolar() {
+    if (this.modo !== "rolagem" || this.raf) return;
+    this.raf = requestAnimationFrame(() => {
+      this.raf = null;
+      if (performance.now() < (this.ignorarRolagemAte || 0)) return;
+      // todas as linhas têm a mesma altura: a conta é direta
+      const passo = this.ph + 22;
+      const y = this.palco.scrollTop - this.rolagem.offsetTop - 24 + this.palco.clientHeight * 0.35;
+      const atual = Math.min(this.total, Math.max(1, Math.floor(y / passo) + 1));
+      if (atual !== this.atual) {
+        this.atual = atual;
+        this.#salvarPosicao();
+        this.#emitirRolagem();
+      }
+    });
+  }
+
   // ---------------------------------------------------------- navegação
   podeAvancar() {
-    if (!this.dupla) return this.atual < this.total;
+    if (this.modo === "rolagem" || !this.dupla) return this.atual < this.total;
     return 2 * Math.floor(this.atual / 2) + 2 <= this.total;
   }
   podeVoltar() {
-    if (!this.dupla) return this.atual > 1;
+    if (this.modo === "rolagem" || !this.dupla) return this.atual > 1;
     return Math.floor(this.atual / 2) > 0;
   }
 
-  irPara(num) {
+  irPara(num, { suave = false } = {}) {
     num = Math.min(Math.max(1, num), this.total);
+    if (this.modo === "rolagem") return this.#rolarAte(num, suave);
     const a = this.#visiveis(num), b = this.#visiveis();
     if (a.esq === b.esq && a.dir === b.dir) return;
     this.#cancelarVirada();
@@ -257,8 +406,14 @@ export class Livro {
     this.#montar();
   }
 
-  avancar() { if (!this.virada && this.podeAvancar()) this.#animarVirada("prox"); }
-  voltar() { if (!this.virada && this.podeVoltar()) this.#animarVirada("ant"); }
+  avancar() {
+    if (this.modo === "rolagem") return this.podeAvancar() && this.#rolarAte(this.atual + 1, true);
+    if (!this.virada && this.podeAvancar()) this.#animarVirada("prox");
+  }
+  voltar() {
+    if (this.modo === "rolagem") return this.podeVoltar() && this.#rolarAte(this.atual - 1, true);
+    if (!this.virada && this.podeVoltar()) this.#animarVirada("ant");
+  }
 
   #animarVirada(dir) {
     this.#iniciarVirada(dir);
@@ -267,7 +422,6 @@ export class Livro {
 
   // ---------------------------------------------------------- virada de página
   #iniciarVirada(dir) {
-    const v = this.#visiveis();
     const f = this.folha;
     let destino;
     f.classList.remove("eixo-esq", "eixo-dir", "sobre-esq", "sobre-dir", "simples");
@@ -300,7 +454,7 @@ export class Livro {
         this.#colocar(this.verso, this.#versoBranco(), "unica");
       }
     }
-    this.virada = { dir, destino, p: 0, origemAtual: this.atual };
+    this.virada = { dir, destino, p: 0 };
     this.el.classList.add("virando");
     f.hidden = false;
     this.dica.className = "dica-canto";
@@ -328,22 +482,18 @@ export class Livro {
       opac = p > 0.45 ? 1 : Math.max(0, (p - 0.1) / 0.35);
     }
     const ang = Math.abs(rot);
-    // leve "levantada" da folha no meio da virada
     const lift = Math.sin((ang * Math.PI) / 180) * 8;
     this.folha.style.transform = `translateZ(${lift}px) rotateY(${rot}deg)`;
     this.folha.style.opacity = opac;
-    const sombraFrente = Math.min(1, ang / 90) * 0.35;
-    const sombraVerso = Math.min(1, (180 - ang) / 90) * 0.35;
-    this.frente.style.setProperty("--sombra", sombraFrente);
-    this.verso.style.setProperty("--sombra", sombraVerso);
+    this.frente.style.setProperty("--sombra", Math.min(1, ang / 90) * 0.35);
+    this.verso.style.setProperty("--sombra", Math.min(1, (180 - ang) / 90) * 0.35);
     this.el.style.setProperty("--sombra-chao", (Math.sin((ang * Math.PI) / 180) * 0.5).toFixed(3));
   }
 
   #animarPara(alvo, duracao) {
     const vr = this.virada;
     const de = vr.p;
-    const dist = Math.abs(alvo - de);
-    const dur = duracao ?? Math.max(180, DURACAO * dist);
+    const dur = duracao ?? Math.max(180, DURACAO * Math.abs(alvo - de));
     const t0 = performance.now();
     vr.animando = true;
     const passo = (t) => {
@@ -377,7 +527,7 @@ export class Livro {
   // ---------------------------------------------------------- mouse e toque
   #zona(x) {
     const r = this.el.getBoundingClientRect();
-    const z = Math.max(26, this.pw * 0.11);
+    const z = Math.max(26, Math.min(90, this.pw * 0.11));
     if (x > r.right - z && x <= r.right + 14) return "prox";
     if (x < r.left + z && x >= r.left - 14) return "ant";
     return null;
@@ -399,14 +549,14 @@ export class Livro {
   #instalarEventos() {
     const el = this.el;
     el.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || this.virada) return;
+      if (e.button !== 0 || this.virada || this.modo !== "livro") return;
       const dir = this.#zona(e.clientX);
       if (!dir) return;
       if (dir === "prox" ? !this.podeAvancar() : !this.podeVoltar()) return;
       e.preventDefault();
       window.getSelection()?.removeAllRanges();
       el.setPointerCapture(e.pointerId);
-      this.arrasto = { dir, x0: e.clientX, t0: performance.now(), moveu: false, ultX: e.clientX, ultT: performance.now(), vel: 0 };
+      this.arrasto = { dir, x0: e.clientX, moveu: false, ultX: e.clientX, ultT: performance.now(), vel: 0 };
     });
 
     el.addEventListener("pointermove", (e) => {
@@ -443,7 +593,7 @@ export class Livro {
         return;
       }
       if (!this.virada || this.virada.animando) return;
-      const sentido = a.dir === "prox" ? -1 : 1; // para onde a mão vai
+      const sentido = a.dir === "prox" ? -1 : 1;
       const rapido = a.vel * sentido > 0.5;
       this.#animarPara(this.virada.p > 0.4 || rapido ? 1 : 0);
     };
@@ -453,10 +603,31 @@ export class Livro {
       if (!this.arrasto) { this.dica.className = "dica-canto"; el.classList.remove("cursor-virar"); }
     });
 
+    this.palco.addEventListener("scroll", () => this.#aoRolar(), { passive: true });
+
+    // Ctrl + roda do mouse (ou pinça no trackpad) muda o zoom
+    this.palco.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      this.acumuladoZoom = (this.acumuladoZoom || 0) + e.deltaY;
+      clearTimeout(this.timerZoom);
+      this.timerZoom = setTimeout(() => {
+        const d = this.acumuladoZoom;
+        this.acumuladoZoom = 0;
+        this.definirZoom(this.zoom * Math.exp(-d / 300));
+      }, 120);
+    }, { passive: false });
+
     let timer;
+    let larguraAntes = window.innerWidth;
     window.addEventListener("resize", () => {
       clearTimeout(timer);
-      timer = setTimeout(() => this.layout(), 150);
+      timer = setTimeout(() => {
+        // no celular a barra do navegador muda a altura ao rolar: ignora isso no modo rolagem
+        if (this.modo === "rolagem" && window.innerWidth === larguraAntes) return;
+        larguraAntes = window.innerWidth;
+        this.layout();
+      }, 150);
     });
   }
 }

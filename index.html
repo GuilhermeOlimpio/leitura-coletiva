@@ -36,16 +36,26 @@
   <section id="leitor" class="tela" hidden>
     <header class="topo">
       <div class="topo-esq">
-        <span class="logo">📖</span>
-        <h1 class="titulo-site">Leitura Coletiva</h1>
+        <button class="btn-topo" id="btn-leituras" title="Escolher a leitura">☰ <span>Leituras</span></button>
+        <h1 class="titulo-site" id="titulo-leitura">Leitura Coletiva</h1>
       </div>
       <div class="topo-centro">
         <button class="btn-icone" id="btn-anterior" title="Página anterior (←)">‹</button>
         <span id="indicador-pagina">–</span>
         <button class="btn-icone" id="btn-proxima" title="Próxima página (→)">›</button>
+        <span class="divisor"></span>
+        <div class="alternador" role="group" aria-label="Modo de leitura">
+          <button id="modo-livro" title="Livro aberto (uma ou duas páginas)">📖</button>
+          <button id="modo-rolagem" title="Uma página, rolando para baixo">📜</button>
+        </div>
+        <span class="divisor"></span>
+        <button class="btn-icone" id="zoom-menos" title="Diminuir (Ctrl + roda do mouse)">−</button>
+        <button class="btn-zoom" id="zoom-valor" title="Voltar ao tamanho normal">100%</button>
+        <button class="btn-icone" id="zoom-mais" title="Aumentar (Ctrl + roda do mouse)">+</button>
       </div>
       <div class="topo-dir">
-        <button class="btn-topo" id="btn-notas" title="Todas as notas">💬 <span>Notas</span> <b id="contador-notas">0</b></button>
+        <button class="btn-topo" id="btn-notas" title="Notas e tags">💬 <span>Notas</span> <b id="contador-notas">0</b></button>
+        <button class="btn-topo" id="btn-exportar" title="Baixar o PDF com as anotações">⤓ <span>Exportar</span></button>
         <span id="usuario-nome" class="usuario"></span>
         <button class="btn-topo" id="btn-sair">Sair</button>
       </div>
@@ -67,10 +77,16 @@
           </div>
           <div class="dica-canto"></div>
         </div>
-        <div id="carregando" class="carregando">Abrindo o livro…</div>
       </div>
       <aside class="margem margem-dir" aria-label="Notas da página da direita"></aside>
+      <div id="rolagem" class="rolagem"></div>
+      <div id="carregando" class="carregando">Abrindo o livro…</div>
     </main>
+
+    <footer id="barra-progresso" class="barra-progresso">
+      <div class="trilho"><div class="preenchido"></div><div class="marcador"></div><div class="pessoas"></div></div>
+      <span class="texto-progresso">–</span>
+    </footer>
 
     <!-- Barra que aparece ao selecionar texto -->
     <div id="barra-selecao" class="barra-selecao" hidden>
@@ -80,18 +96,61 @@
       <button class="estilo" data-estilo="sublinhado" title="Sublinhar"><span class="ic-sub">A</span></button>
     </div>
 
-    <!-- Painel com todas as notas -->
+    <!-- Aba lateral esquerda: leituras -->
+    <aside id="gaveta-leituras" class="gaveta" hidden>
+      <div class="painel-topo">
+        <h2>Leituras</h2>
+        <button class="btn-icone" id="fechar-leituras" title="Fechar">✕</button>
+      </div>
+      <div id="lista-leituras" class="lista-leituras"></div>
+      <details id="nova-leitura" class="nova-leitura">
+        <summary>+ Adicionar leitura</summary>
+        <form id="form-leitura">
+          <label>Título <input name="titulo" required maxlength="200"></label>
+          <label>Autor(a) <input name="autor" maxlength="200"></label>
+          <label>Arquivo PDF <input name="arquivo" type="file" accept="application/pdf,.pdf" required></label>
+          <p class="dica">O PDF fica guardado no espaço privado do grupo: só quem faz login consegue abrir.</p>
+          <button class="btn-pequeno" type="submit">Adicionar</button>
+          <p class="form-status" role="status"></p>
+        </form>
+      </details>
+    </aside>
+
+    <!-- Painel com todas as notas e as tags -->
     <aside id="painel" class="painel" hidden>
       <div class="painel-topo">
-        <h2>Notas do livro</h2>
+        <div class="abas" role="tablist">
+          <button class="aba" data-aba="notas" role="tab">Notas</button>
+          <button class="aba" data-aba="tags" role="tab">Tags</button>
+        </div>
         <button class="btn-icone" id="fechar-painel" title="Fechar">✕</button>
       </div>
-      <div class="painel-filtros">
-        <select id="filtro-autor"><option value="">Todas as pessoas</option></select>
-        <div id="filtro-cores" class="filtro-cores"></div>
+      <div class="aba-conteudo" data-aba="notas">
+        <div class="painel-filtros">
+          <select id="filtro-autor"><option value="">Todas as pessoas</option></select>
+          <select id="filtro-tag" hidden><option value="">Todas as tags</option></select>
+          <div id="filtro-cores" class="filtro-cores"></div>
+        </div>
+        <div id="painel-lista" class="painel-lista"></div>
       </div>
-      <div id="painel-lista" class="painel-lista"></div>
+      <div class="aba-conteudo painel-lista" data-aba="tags" id="painel-tags" hidden></div>
     </aside>
+
+    <!-- Exportar -->
+    <div id="modal-exportar" class="modal-fundo" hidden>
+      <form class="modal" id="form-exportar">
+        <h2>Exportar PDF com anotações</h2>
+        <p class="dica">Os grifos e sublinhados viram anotações do próprio PDF, com o comentário, as tags e as respostas. Abrem no Acrobat, no Preview, no Zotero e no navegador.</p>
+        <label class="opcao"><input type="radio" name="escopo" value="minhas" checked> Só as minhas anotações</label>
+        <label class="opcao"><input type="radio" name="escopo" value="todas"> As anotações de todo o grupo</label>
+        <label class="opcao"><input type="radio" name="escopo" value="filtro"> Só as que aparecem com os filtros do painel de notas</label>
+        <p class="form-status" role="status"></p>
+        <div class="editor-botoes">
+          <button type="button" class="btn-link" id="cancelar-exportar">Cancelar</button>
+          <button type="submit" class="btn-pequeno">Baixar PDF</button>
+        </div>
+      </form>
+    </div>
   </section>
 
   <div id="toast" class="toast" hidden></div>

@@ -6,7 +6,12 @@ Um site para ler um livro em PDF junto com um grupo, mesmo à distância.
 - **Vire a página arrastando a borda com o mouse** (ou com o dedo). Um clique na borda, as setas do topo e as teclas ← → também funcionam.
 - **Selecione um trecho** para grifar ou sublinhar, em 8 cores (como no Zotero).
 - Cada grifo ganha uma **nota na margem**, ao lado da página (marginália). Qualquer pessoa do grupo pode **responder**.
-- O botão **Notas** lista todas as marcações do livro, com filtro por pessoa e por cor.
+- O botão **Notas** lista todas as marcações do livro, com filtro por pessoa, cor e tag.
+- **Tags compartilhadas** nas notas, com **relações entre tags** ("contrapõe-se a", "é exemplo de"...) e um mapa.
+- **Dois modos de leitura**: livro aberto (📖) ou uma página embaixo da outra, rolando (📜). Os dois têm **zoom**.
+- **Barra de progresso** no rodapé: quanto você já leu e em que página cada pessoa do grupo está.
+- **Várias leituras**: a aba **Leituras**, à esquerda, troca de livro e permite adicionar novos PDFs.
+- **Exportar** o PDF com as anotações (só as suas, as de todos ou as filtradas), como anotações de PDF que abrem no Acrobat, Preview e Zotero.
 - **Login com e-mail e senha.** As notas aparecem para todos em tempo real.
 
 O site é estático e fica hospedado de graça no **GitHub Pages**. O login e as notas ficam num banco de dados gratuito no **Supabase**. Sem o Supabase configurado, o site funciona em **modo demonstração**, com as notas guardadas só no navegador de quem está usando (bom para testar).
@@ -48,7 +53,13 @@ Em **Authentication → Sign In / Providers → Email** do Supabase:
 
 > O envio de e-mails do Supabase gratuito é limitado a poucos e-mails por hora. Para um grupo grande, prefira criar as contas manualmente ou desligar a confirmação de e-mail.
 
-### 4. Trocar o livro
+> **Atualizando de uma versão anterior?** Rode de novo o `supabase/schema.sql` inteiro no SQL Editor. Ele só acrescenta o que falta (tabelas de leituras, progresso e tags) e não apaga nada.
+
+### 4. Trocar o livro ou adicionar outros
+
+O jeito mais fácil é pelo próprio site: abra a aba **☰ Leituras** e use **+ Adicionar leitura** (título, autor e o arquivo PDF). O PDF vai para o bucket privado `livros`, e a leitura aparece na lista para todo o grupo. Cada leitura tem suas próprias notas, tags e progresso.
+
+A leitura definida no `config.js` aparece sempre como a primeira da lista. Para trocá-la:
 
 **PDF público (mais simples):** coloque o seu PDF na pasta `livros/` do repositório e, no `config.js`, mude:
 
@@ -79,7 +90,14 @@ O PDF precisa ter **texto selecionável** (não pode ser só uma imagem escanead
 | Comentar | Depois de grifar, escreva na nota que abre na margem e clique em **Salvar** (ou Ctrl+Enter) |
 | Responder | Clique na nota (ou no grifo) e escreva em **Responder…** |
 | Mudar a cor ou o texto | Abra a sua nota e clique em **Editar** |
-| Ver tudo | Botão **Notas** no topo, com filtros por pessoa e cor |
+| Ver tudo | Botão **Notas** no topo, com filtros por pessoa, cor e tag |
+| Pôr tags | Abra a nota e escreva no campo **+ tag** (Enter). Tags existentes aparecem como sugestão |
+| Relacionar tags | **Notas → aba Tags**: escolha duas tags e o tipo de relação |
+| Ler rolando | Botão 📜 no topo (📖 volta ao livro aberto) |
+| Zoom | Botões − e + no topo, ou Ctrl + roda do mouse; clique no % para voltar a 100% |
+| Ir para um trecho do livro | Clique na barra de progresso do rodapé |
+| Trocar de livro | **☰ Leituras**, no canto esquerdo |
+| Baixar o PDF anotado | **⤓ Exportar** |
 
 Cada pessoa só consegue editar e apagar as próprias notas e respostas. Apagar um grifo apaga também as respostas dele.
 
@@ -104,7 +122,11 @@ css/style.css         visual do livro e das notas
 js/book.js            renderização do PDF e virada de páginas
 js/annotations.js     grifos, sublinhados, notas na margem e respostas
 js/store.js           login e gravação (Supabase ou modo demonstração)
+js/tags.js            aba de tags, relações e mapa
+js/progresso.js       barra de progresso de leitura
+js/leituras.js        aba lateral com as leituras
+js/export.js          exportação do PDF anotado
 supabase/schema.sql   tabelas e regras de segurança do banco
 livros/exemplo.pdf    livro de exemplo
-vendor/               bibliotecas: pdf.js (Mozilla, Apache 2.0) e supabase-js (MIT)
+vendor/               bibliotecas: pdf.js (Mozilla, Apache 2.0), pdf-lib (MIT) e supabase-js (MIT)
 ```

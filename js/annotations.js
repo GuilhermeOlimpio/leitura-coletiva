@@ -15,14 +15,17 @@ export const CORES = [
 const hexDaCor = (id) => (CORES.find((c) => c.id === id) || CORES[0]).hex;
 
 export class Anotacoes {
-  constructor({ livro, store, palco, margemEsq, margemDir, barra, painel, painelLista, contador, filtroAutor, filtroCores }) {
-    Object.assign(this, { livro, store, palco, margemEsq, margemDir, barra, painel, painelLista, contador, filtroAutor, filtroCores });
+  constructor({ livro, store, palco, barra, painel, painelLista, contador, filtroAutor, filtroCores, filtroTag }) {
+    Object.assign(this, { livro, store, palco, barra, painel, painelLista, contador, filtroAutor, filtroCores, filtroTag });
     this.dados = [];
     this.ativa = null;
     this.editando = null;
     this.rascunhos = new Map();
     this.confirmando = null;
-    this.filtro = { autor: "", cores: new Set() };
+    this.filtro = { autor: "", cores: new Set(), tag: "" };
+    this.tags = [];
+    this.relacoes = [];
+    this.ouvintesDados = [];
     this.estilo = localStorage.getItem("leitura-coletiva:estilo") || "grifo";
     this.selecaoAtual = null;
 
@@ -34,9 +37,15 @@ export class Anotacoes {
   }
 
   // ---------------------------------------------------------- dados
+  aoMudarDados(cb) { this.ouvintesDados.push(cb); }
+
   async carregar() {
     try {
-      this.dados = await this.store.listar();
+      const [dados, t] = await Promise.all([this.store.listar(), this.store.listarTags()]);
+      this.dados = dados;
+      this.tags = t.tags;
+      this.relacoes = t.relacoes;
+      this.tagsIndisponiveis = !!t.indisponivel;
     } catch (e) {
       console.error(e);
       aviso("Não foi possível carregar as notas: " + (e.message || e), "erro");
@@ -60,7 +69,10 @@ export class Anotacoes {
     this.#atualizarFiltroAutores();
     if (!this.painel.hidden) this.renderizarPainel();
     this.contador.textContent = this.dados.length;
+    this.ouvintesDados.forEach((cb) => cb());
   }
+
+  tagPorId(id) { return this.tags.find((t) => t.id === id); }
 
   #daPagina(num) {
     return this.dados
@@ -133,7 +145,7 @@ export class Anotacoes {
     const range = sel.getRangeAt(0);
     const noInicio = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     const camadaTexto = noInicio?.closest(".textLayer");
-    const pagEl = noInicio?.closest(".slot .pagina");
+    const pagEl = noInicio?.closest(".slot .pagina, .caixa-pagina .pagina");
     if (!camadaTexto || !pagEl) return this.#esconderBarra();
     const miolo = pagEl.querySelector(".pagina-miolo");
     const R = miolo.getBoundingClientRect();
@@ -223,11 +235,10 @@ export class Anotacoes {
   // ---------------------------------------------------------- margens
   renderizarMargens() {
     const foco = this.#guardarFoco();
-    this.margemEsq.replaceChildren();
-    this.margemDir.replaceChildren();
+    this.palco.querySelectorAll(".margem").forEach((m) => m.replaceChildren());
     if (this.palco.classList.contains("sem-margem")) return;
-    for (const { num, lado, el } of this.livro.paginasVisiveis()) {
-      const margem = lado === "esq" ? this.margemEsq : this.margemDir;
+    for (const { num, el, margem } of this.livro.paginasVisiveis()) {
+      if (!margem) continue;
       const lista = this.#daPagina(num).filter((a) => this.#passaFiltro(a));
       if (!lista.length || !el) continue;
       const cards = lista.map((a) => {
@@ -325,6 +336,9 @@ export class Anotacoes {
       if (a.editado_em && ativa) c.append(h("div", { class: "nota-editada" }, "editada"));
     }
 
+    const chips = this.#chipsTags(a, ativa);
+    if (chips) c.append(chips);
+
     const n = a.respostas?.length || 0;
     if (ativa) {
       if (n) {
@@ -336,6 +350,63 @@ export class Anotacoes {
       c.append(h("div", { class: "nota-contagem" }, n === 1 ? "1 resposta" : `${n} respostas`));
     }
     return c;
+  }
+
+  // Tags da nota: chips; na nota aberta dá para colocar e tirar tags.
+  #chipsTags(a, ativa) {
+    const marcadas = (a.tags || []).map((t) => ({ ...t, tag: this.tagPorId(t.tag_id) })).filter((t) => t.tag);
+    if (!marcadas.length && (!ativa || this.tagsIndisponiveis)) return null;
+    const eu = this.store.usuario?.id;
+    const caixa = h("div", { class: "nota-tags" },
+      marcadas.map((t) => h("span", { class: "chip-tag", title: "Ver notas com esta tag" },
+        h("button", { class: "chip-nome", onclick: () => this.filtrarPorTag(t.tag_id) }, "#" + t.tag.nome),
+        ativa && (t.criado_por === eu || this.#meu(a)) ? h("button", {
+          class: "chip-x", title: "Tirar esta tag",
+          onclick: async () => {
+            try {
+              await this.store.desmarcarTag(a.id, t.tag_id);
+              a.tags = a.tags.filter((x) => x.tag_id !== t.tag_id);
+              this.atualizarTudo();
+            } catch (e) { aviso("Não foi possível tirar a tag: " + (e.message || e), "erro"); }
+          },
+        }, "×") : null,
+      )),
+    );
+    if (ativa) {
+      const idLista = "tags-" + a.id;
+      const entrada = h("input", {
+        class: "entrada-tag", placeholder: "+ tag", list: idLista, maxlength: 60, dataset: { chave: "tag:" + a.id },
+        onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); adicionar(); } },
+        onchange: () => { if (this.tags.some((t) => t.nome === entrada.value.trim())) adicionar(); },
+      });
+      const adicionar = async () => {
+        const nome = entrada.value.trim().replace(/^#+/, "").replace(/\s+/g, " ");
+        if (!nome) return;
+        entrada.value = "";
+        try {
+          let tag = this.tags.find((t) => t.nome.toLowerCase() === nome.toLowerCase());
+          if (!tag) {
+            tag = await this.store.criarTag(nome);
+            if (!this.tagPorId(tag.id)) this.tags.push(tag);
+          }
+          if (!(a.tags || []).some((t) => t.tag_id === tag.id)) {
+            await this.store.marcarTag(a.id, tag.id);
+            (a.tags ||= []).push({ tag_id: tag.id, criado_por: eu });
+          }
+          this.atualizarTudo();
+        } catch (e) { aviso("Não foi possível colocar a tag: " + (e.message || e), "erro"); }
+      };
+      caixa.append(entrada, h("datalist", { id: idLista },
+        this.tags.filter((t) => !marcadas.some((m) => m.tag_id === t.id)).map((t) => h("option", { value: t.nome }))));
+    }
+    return caixa;
+  }
+
+  filtrarPorTag(tagId) {
+    this.filtro.tag = tagId;
+    if (this.filtroTag) this.filtroTag.value = tagId;
+    this.abrirPainel("notas");
+    this.atualizarTudo();
   }
 
   #editorNota(a) {
@@ -452,9 +523,10 @@ export class Anotacoes {
   }
 
   // ---------------------------------------------------------- painel de notas
-  abrirPainel() {
+  abrirPainel(aba) {
     this.painel.hidden = false;
     document.body.classList.add("painel-aberto");
+    if (aba) this.aoTrocarAba?.(aba);
     this.renderizarPainel();
   }
   fecharPainel() {
@@ -465,8 +537,11 @@ export class Anotacoes {
   #passaFiltro(a) {
     if (this.filtro.autor && a.autor_id !== this.filtro.autor) return false;
     if (this.filtro.cores.size && !this.filtro.cores.has(a.cor)) return false;
+    if (this.filtro.tag && !(a.tags || []).some((t) => t.tag_id === this.filtro.tag)) return false;
     return true;
   }
+
+  passaFiltro(a) { return this.#passaFiltro(a); }
 
   renderizarPainel() {
     const foco = this.#guardarFoco();
@@ -503,6 +578,7 @@ export class Anotacoes {
       }));
     }
     this.filtroAutor.addEventListener("change", () => { this.filtro.autor = this.filtroAutor.value; this.atualizarTudo(); });
+    this.filtroTag?.addEventListener("change", () => { this.filtro.tag = this.filtroTag.value; this.atualizarTudo(); });
   }
 
   #atualizarFiltroAutores() {
@@ -513,6 +589,15 @@ export class Anotacoes {
       ...[...pessoas].sort((x, y) => x[1].localeCompare(y[1])).map(([id, nome]) => h("option", { value: id }, nome))];
     this.filtroAutor.replaceChildren(...opcoes);
     this.filtroAutor.value = pessoas.has(atual) ? atual : "";
+    if (this.filtroTag) {
+      const usadas = new Map();
+      for (const a of this.dados) for (const t of a.tags || []) usadas.set(t.tag_id, (usadas.get(t.tag_id) || 0) + 1);
+      this.filtroTag.replaceChildren(h("option", { value: "" }, "Todas as tags"),
+        ...this.tags.map((t) => h("option", { value: t.id }, `#${t.nome} (${usadas.get(t.id) || 0})`)));
+      this.filtroTag.value = this.tagPorId(this.filtro.tag) ? this.filtro.tag : "";
+      if (!this.filtroTag.value) this.filtro.tag = "";
+      this.filtroTag.hidden = !this.tags.length;
+    }
   }
 
   // ---------------------------------------------------------- eventos
@@ -535,10 +620,10 @@ export class Anotacoes {
     });
 
     // clique num grifo abre a nota
-    this.livro.el.addEventListener("click", (e) => {
+    this.palco.addEventListener("click", (e) => {
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed) return;
-      const pagEl = e.target.closest(".slot .pagina");
+      const pagEl = e.target.closest(".slot .pagina, .caixa-pagina .pagina");
       if (!pagEl || this.livro.el.classList.contains("cursor-virar")) return;
       const R = pagEl.querySelector(".pagina-miolo").getBoundingClientRect();
       const x = (e.clientX - R.left) / R.width, y = (e.clientY - R.top) / R.height;

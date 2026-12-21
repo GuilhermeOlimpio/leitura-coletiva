@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leitura Coletiva</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="config.js"></script>
+  <script src="vendor/supabase/supabase.js"></script>
+</head>
+<body>
+  <!-- Tela de login -->
+  <section id="login" class="tela" hidden>
+    <form id="login-form" class="cartao-login" autocomplete="on">
+      <div class="login-icone">📖</div>
+      <h1 class="titulo-site">Leitura Coletiva</h1>
+      <p class="login-sub">Entre para ler e comentar com o grupo.</p>
+      <label class="campo-nome" hidden>Seu nome
+        <input name="nome" type="text" autocomplete="name" maxlength="60">
+      </label>
+      <label>E-mail
+        <input name="email" type="email" autocomplete="email" required>
+      </label>
+      <label>Senha
+        <input name="senha" type="password" autocomplete="current-password" minlength="6" required>
+      </label>
+      <p class="login-erro" role="alert"></p>
+      <button type="submit" class="btn-principal">Entrar</button>
+      <button type="button" class="btn-link alternar-cadastro" hidden>Não tem conta? Criar conta</button>
+      <p class="aviso-demo" hidden>Modo demonstração: as notas ficam salvas só neste navegador. Use qualquer e-mail e senha.</p>
+    </form>
+  </section>
+
+  <!-- Leitor -->
+  <section id="leitor" class="tela" hidden>
+    <header class="topo">
+      <div class="topo-esq">
+        <span class="logo">📖</span>
+        <h1 class="titulo-site">Leitura Coletiva</h1>
+      </div>
+      <div class="topo-centro">
+        <button class="btn-icone" id="btn-anterior" title="Página anterior (←)">‹</button>
+        <span id="indicador-pagina">–</span>
+        <button class="btn-icone" id="btn-proxima" title="Próxima página (→)">›</button>
+      </div>
+      <div class="topo-dir">
+        <button class="btn-topo" id="btn-notas" title="Todas as notas">💬 <span>Notas</span> <b id="contador-notas">0</b></button>
+        <span id="usuario-nome" class="usuario"></span>
+        <button class="btn-topo" id="btn-sair">Sair</button>
+      </div>
+    </header>
+    <div id="faixa-demo" class="faixa-demo" hidden>Modo demonstração: as notas ficam só neste navegador. Configure o Supabase em <code>config.js</code> para o grupo compartilhar as notas.</div>
+
+    <main id="palco">
+      <aside class="margem margem-esq" aria-label="Notas da página da esquerda"></aside>
+      <div id="livro-area">
+        <div id="livro" class="livro">
+          <div class="capa-dura"></div>
+          <div class="bloco-folhas"></div>
+          <div class="slot slot-esq"></div>
+          <div class="slot slot-dir"></div>
+          <div class="lombada"></div>
+          <div class="folha" hidden>
+            <div class="face frente"><div class="sombra"></div></div>
+            <div class="face verso"><div class="sombra"></div></div>
+          </div>
+          <div class="dica-canto"></div>
+        </div>
+        <div id="carregando" class="carregando">Abrindo o livro…</div>
+      </div>
+      <aside class="margem margem-dir" aria-label="Notas da página da direita"></aside>
+    </main>
+
+    <!-- Barra que aparece ao selecionar texto -->
+    <div id="barra-selecao" class="barra-selecao" hidden>
+      <div class="cores"></div>
+      <div class="separador"></div>
+      <button class="estilo" data-estilo="grifo" title="Grifar"><span class="ic-grifo">A</span></button>
+      <button class="estilo" data-estilo="sublinhado" title="Sublinhar"><span class="ic-sub">A</span></button>
+    </div>
+
+    <!-- Painel com todas as notas -->
+    <aside id="painel" class="painel" hidden>
+      <div class="painel-topo">
+        <h2>Notas do livro</h2>
+        <button class="btn-icone" id="fechar-painel" title="Fechar">✕</button>
+      </div>
+      <div class="painel-filtros">
+        <select id="filtro-autor"><option value="">Todas as pessoas</option></select>
+        <div id="filtro-cores" class="filtro-cores"></div>
+      </div>
+      <div id="painel-lista" class="painel-lista"></div>
+    </aside>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -122,6 +122,7 @@ export class Anotacoes {
       cores.append(
         h("button", {
           class: "cor", title: `${c.nome}`, style: { "--cor": c.hex },
+          onpointerdown: (e) => e.preventDefault(),
           onmousedown: (e) => e.preventDefault(),
           onclick: () => this.#criarDaSelecao(c.id),
         })
@@ -129,11 +130,16 @@ export class Anotacoes {
     }
     this.barra.querySelectorAll(".estilo").forEach((b) => {
       b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("pointerdown", (e) => e.preventDefault());
       b.addEventListener("click", () => {
         this.estilo = b.dataset.estilo;
         localStorage.setItem("leitura-coletiva:estilo", this.estilo);
         this.#atualizarBotoesEstilo();
       });
+    });
+    this.barra.querySelector(".fechar-barra")?.addEventListener("click", () => {
+      this.#esconderBarra();
+      window.getSelection()?.removeAllRanges();
     });
     this.#atualizarBotoesEstilo();
   }
@@ -144,7 +150,12 @@ export class Anotacoes {
 
   #avaliarSelecao() {
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return this.#esconderBarra();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) {
+      // no celular, tocar num botão da barra pode desfazer a seleção antes do clique:
+      // a barra só some quando a pessoa toca fora dela
+      if (this.toque && !this.barra.hidden) return;
+      return this.#esconderBarra();
+    }
     const range = sel.getRangeAt(0);
     const noInicio = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     if (noInicio?.closest(".coluna-texto")) {
@@ -177,6 +188,13 @@ export class Anotacoes {
     const b = range.getBoundingClientRect();
     const barra = this.barra;
     barra.hidden = false;
+    // no celular a barra fica presa embaixo, longe do menu nativo (copiar, compartilhar...)
+    barra.classList.toggle("acoplada", !!this.toque);
+    if (this.toque) {
+      barra.style.left = "";
+      barra.style.top = "";
+      return;
+    }
     const bw = barra.offsetWidth, bh = barra.offsetHeight;
     let x = b.left + b.width / 2 - bw / 2;
     x = Math.max(8, Math.min(window.innerWidth - bw - 8, x));
@@ -617,14 +635,22 @@ export class Anotacoes {
   // ---------------------------------------------------------- eventos
   #instalarEventos() {
     let apertado = false;
+    this.toque = window.matchMedia("(pointer: coarse)").matches;
     document.addEventListener("pointerdown", (e) => {
+      this.toque = e.pointerType === "touch" || e.pointerType === "pen";
       if (this.barra.contains(e.target)) return;
-      apertado = true;
+      // com o dedo, a seleção é feita pelo sistema (pressionar e arrastar as alças)
+      apertado = !this.toque;
       this.#esconderBarra();
     });
     document.addEventListener("pointerup", () => {
       apertado = false;
       setTimeout(() => this.#avaliarSelecao(), 10);
+    });
+    document.addEventListener("pointercancel", () => { apertado = false; });
+    document.addEventListener("contextmenu", (e) => {
+      // pressionar e segurar sobre o texto do livro: deixa só a seleção, sem menu extra
+      if (this.toque && e.target.closest(".textLayer, .coluna-texto")) e.preventDefault();
     });
     let timer;
     document.addEventListener("selectionchange", () => {

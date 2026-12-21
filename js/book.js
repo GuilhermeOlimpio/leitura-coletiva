@@ -557,9 +557,10 @@ export class Livro {
   }
 
   // ---------------------------------------------------------- mouse e toque
-  #zona(x) {
+  #zona(x, tipo = "mouse") {
     const r = this.el.getBoundingClientRect();
-    const z = Math.max(26, Math.min(90, this.pw * 0.11));
+    // no toque a borda é mais estreita, para sobrar texto selecionável
+    const z = tipo === "mouse" ? Math.max(26, Math.min(90, this.pw * 0.11)) : Math.max(22, Math.min(40, this.pw * 0.08));
     if (x > r.right - z && x <= r.right + 14) return "prox";
     if (x < r.left + z && x >= r.left - 14) return "ant";
     return null;
@@ -582,7 +583,7 @@ export class Livro {
     const el = this.el;
     el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || this.virada || this.modo !== "livro") return;
-      const dir = this.#zona(e.clientX);
+      const dir = this.#zona(e.clientX, e.pointerType);
       if (!dir) return;
       if (dir === "prox" ? !this.podeAvancar() : !this.podeVoltar()) return;
       e.preventDefault();
@@ -615,10 +616,15 @@ export class Livro {
       }
     });
 
-    const soltar = () => {
+    const soltar = (e) => {
       const a = this.arrasto;
       if (!a) return;
       this.arrasto = null;
+      if (e.type === "pointercancel") {
+        // o sistema tomou o gesto (ex.: pressionar e segurar para selecionar no celular)
+        if (a.moveu && this.virada && !this.virada.animando) this.#animarPara(0);
+        return;
+      }
       if (!a.moveu) {
         // clique simples na borda: vira a página inteira
         if (!this.virada) this.#animarVirada(a.dir);

@@ -753,3 +753,33 @@ mark.marca-texto.pulso { animation: pulso 0.9s ease-out 1; }
 }
 .pessoa.online { box-shadow: 0 0 0 2px #5fb236; }
 @media (max-width: 860px) { .lendo-agora { display: none; } }
+
+/* ------------------------------------------------ celular: barra de grifo presa embaixo */
+.fechar-barra { display: none; background: none; border: 0; color: #ccc; font-size: 18px; width: 36px; height: 36px; }
+.barra-selecao.acoplada {
+  left: 50% !important;
+  top: auto !important;
+  bottom: calc(46px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100vw - 16px);
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 8px 10px;
+  gap: 6px;
+}
+.barra-selecao.acoplada .cores { gap: 7px; flex-wrap: wrap; justify-content: center; }
+.barra-selecao.acoplada .cor { width: 32px; height: 32px; }
+.barra-selecao.acoplada .estilo { width: 40px; height: 36px; font-size: 17px; }
+.barra-selecao.acoplada .fechar-barra { display: block; }
+.barra-selecao.acoplada::before {
+  content: "Escolha uma cor para grifar";
+  flex-basis: 100%;
+  text-align: center;
+  color: #cfc6b8;
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .btn-pequeno { padding: 9px 14px; font-size: 14px; }
+  .campo-texto { font-size: 16px; } /* evita o zoom automático do iPhone ao digitar */
+  .entrada-tag { font-size: 16px; }
+}

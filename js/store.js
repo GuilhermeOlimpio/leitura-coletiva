@@ -189,7 +189,11 @@ class StoreLocal {
     this.usuario = null;
   }
 
-  async abrirPdf(caminho) { return { url: caminho }; }
+  async abrirPdf(caminho) {
+    // sem servidor não há como ler o Storage: mostra o livro de exemplo
+    if (caminho.startsWith("storage:")) return { url: "livros/exemplo.pdf" };
+    return { url: caminho };
+  }
 
   #ler() {
     try { return JSON.parse(localStorage.getItem(this.chave)) || []; } catch { return []; }

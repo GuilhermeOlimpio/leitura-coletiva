@@ -26,6 +26,12 @@ function leituraDoConfig(config) {
   };
 }
 
+export function gerarCodigo() {
+  const letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const n = crypto.getRandomValues(new Uint8Array(8));
+  return [...n].map((x) => letras[x % 32]).join("");
+}
+
 export function slug(texto) {
   return (texto || "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -97,10 +103,58 @@ class StoreSupabase {
       console.warn("leituras:", error.message);
       return [base];
     }
-    return [base, ...data.filter((l) => l.id !== base.id)];
+    const doBanco = data.find((l) => l.id === base.id);
+    const outras = data.filter((l) => l.id !== base.id);
+    if (doBanco) return [{ ...doBanco, doConfig: true }, ...outras];
+    // o livro do config.js foi posto num grupo do qual a pessoa não participa: não aparece
+    const { data: emGrupo } = await this.sb.rpc("lc_livros_em_grupo");
+    if ((emGrupo || []).some((x) => (x.lc_livros_em_grupo ?? x) === base.id)) return outras;
+    return [base, ...outras];
   }
 
-  async criarLeitura({ titulo, autor, arquivo }) {
+  async moverLeitura(id, grupoId) {
+    const { data, error } = await this.sb.from("leituras").update({ grupo_id: grupoId || null }).eq("id", id).select();
+    if (error) throw error;
+    if (!data.length) throw new Error("Só quem adicionou a leitura ou administra o grupo pode mudá-la.");
+  }
+
+  // ---------------- grupos
+  async listarGrupos() {
+    const { data, error } = await this.sb.from("grupos")
+      .select("id, nome, codigo, criado_por, criado_em, membros(usuario_id, nome, papel, entrou_em)").order("nome");
+    if (error) { console.warn("grupos:", error.message); return null; }
+    return data;
+  }
+
+  async criarGrupo(nome) {
+    const { data, error } = await this.sb.rpc("lc_criar_grupo", { p_nome: nome });
+    if (error) throw traduzirErro(error);
+    return data;
+  }
+
+  async entrarNoGrupo(codigo) {
+    const { data, error } = await this.sb.rpc("lc_entrar_no_grupo", { p_codigo: codigo });
+    if (error) throw traduzirErro(error);
+    return data;
+  }
+
+  async renomearGrupo(id, nome) {
+    const { error } = await this.sb.from("grupos").update({ nome }).eq("id", id);
+    if (error) throw error;
+  }
+
+  async novoCodigo(id) {
+    const { data, error } = await this.sb.from("grupos").update({ codigo: gerarCodigo() }).eq("id", id).select("codigo").single();
+    if (error) throw error;
+    return data.codigo;
+  }
+
+  async removerMembro(grupoId, usuarioId) {
+    const { error } = await this.sb.from("membros").delete().eq("grupo_id", grupoId).eq("usuario_id", usuarioId);
+    if (error) throw error;
+  }
+
+  async criarLeitura({ titulo, autor, arquivo, grupoId }) {
     let id = slug(titulo);
     const existentes = new Set((await this.listarLeituras()).map((l) => l.id));
     for (let i = 2; existentes.has(id); i++) id = slug(titulo).slice(0, 46) + "-" + i;
@@ -108,7 +162,7 @@ class StoreSupabase {
     const up = await this.sb.storage.from("livros").upload(caminho, arquivo, { contentType: "application/pdf", upsert: false });
     if (up.error) throw new Error("Falha ao enviar o PDF: " + up.error.message);
     const { data, error } = await this.sb.from("leituras")
-      .insert({ id, titulo, autor, pdf: `storage:livros/${caminho}` }).select().single();
+      .insert({ id, titulo, autor, pdf: `storage:livros/${caminho}`, grupo_id: grupoId || null }).select().single();
     if (error) throw error;
     return data;
   }
@@ -298,6 +352,7 @@ function traduzirErro(error) {
     [/password should be at least/i, "A senha precisa ter pelo menos 6 caracteres."],
     [/signups not allowed|signup is disabled/i, "O cadastro está fechado. Peça a quem organiza o grupo para criar sua conta."],
     [/failed to fetch|networkerror|load failed/i, "Não foi possível conectar ao servidor. Verifique a internet e o endereço do Supabase em config.js."],
+    [/código de convite inválido/i, "Código de convite inválido. Confira com quem te convidou."],
     [/rate limit/i, "Muitas tentativas. Espere um pouco e tente de novo."],
   ];
   for (const [re, pt] of mapa) if (re.test(msg)) return new Error(pt);
@@ -344,6 +399,37 @@ class StoreLocal {
   }
 
   async listarLeituras() { return [leituraDoConfig(this.config)]; }
+  async moverLeitura() { throw new Error("No modo demonstração a leitura de exemplo não muda de grupo."); }
+
+  // grupos (guardados neste navegador)
+  #grupos() { try { return JSON.parse(localStorage.getItem("leitura-coletiva:grupos")) || []; } catch { return []; } }
+  #gravarGrupos(g) { localStorage.setItem("leitura-coletiva:grupos", JSON.stringify(g)); }
+  async listarGrupos() {
+    const eu = this.usuario?.id;
+    return this.#grupos().filter((g) => g.membros.some((m) => m.usuario_id === eu)).sort((a, b) => a.nome.localeCompare(b.nome));
+  }
+  async criarGrupo(nome) {
+    const g = { id: "g" + Date.now(), nome: nome.trim(), codigo: gerarCodigo(), criado_por: this.usuario.id, criado_em: new Date().toISOString(),
+      membros: [{ usuario_id: this.usuario.id, nome: this.usuario.nome, papel: "admin", entrou_em: new Date().toISOString() }] };
+    this.#gravarGrupos([...this.#grupos(), g]);
+    return g;
+  }
+  async entrarNoGrupo(codigo) {
+    const todos = this.#grupos();
+    const g = todos.find((x) => x.codigo === codigo.trim().toUpperCase());
+    if (!g) throw new Error("Código de convite inválido. Confira com quem te convidou.");
+    if (!g.membros.some((m) => m.usuario_id === this.usuario.id)) {
+      g.membros.push({ usuario_id: this.usuario.id, nome: this.usuario.nome, papel: "membro", entrou_em: new Date().toISOString() });
+      this.#gravarGrupos(todos);
+    }
+    return { id: g.id, nome: g.nome };
+  }
+  #mudarGrupo(id, fn) { const t = this.#grupos(); const g = t.find((x) => x.id === id); if (g) fn(g); this.#gravarGrupos(t); return g; }
+  async renomearGrupo(id, nome) { this.#mudarGrupo(id, (g) => (g.nome = nome)); }
+  async novoCodigo(id) { return this.#mudarGrupo(id, (g) => (g.codigo = gerarCodigo())).codigo; }
+  async removerMembro(grupoId, usuarioId) {
+    this.#mudarGrupo(grupoId, (g) => (g.membros = g.membros.filter((m) => m.usuario_id !== usuarioId)));
+  }
   async criarLeitura() { throw new Error("No modo demonstração não dá para adicionar leituras. Configure o Supabase."); }
   async apagarLeitura() {}
 

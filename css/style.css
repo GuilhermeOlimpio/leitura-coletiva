@@ -602,7 +602,33 @@ button { font: inherit; cursor: pointer; }
   flex-direction: column;
 }
 .gaveta h2, .painel h2 { margin: 0; font: 600 18px Georgia, serif; }
-.lista-leituras { flex: 1; overflow-y: auto; padding: 6px 10px; }
+.gaveta { overflow-y: auto; }
+.lista-leituras { flex: none; padding: 6px 10px; }
+.titulo-secao { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); margin: 12px 8px 4px; }
+.vazio-secao { font-size: 13px; color: var(--suave); margin: 4px 10px 8px; font-style: italic; }
+.acoes-leitura { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-right: 4px; }
+.mover-grupo { max-width: 110px; font-size: 12px; padding: 2px 4px; border: 1px solid #d8cdb9; border-radius: 6px; background: #fff; color: var(--tinta); }
+.secao-grupos .dica { margin-top: 8px; }
+.lista-grupos { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.cartao-grupo { background: #fffdf8; border: 1px solid #e2d8c6; border-radius: 8px; }
+.cabeca-grupo { width: 100%; display: grid; grid-template-columns: 1fr auto; text-align: left; background: none; border: 0; padding: 8px 10px; color: var(--tinta); font: inherit; cursor: pointer; }
+.nome-grupo { font-family: Georgia, serif; font-weight: 600; font-size: 15px; }
+.info-grupo { grid-column: 1; font-size: 12px; color: var(--suave); }
+.cabeca-grupo .seta { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--suave); }
+.corpo-grupo { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.convite { width: 100%; display: flex; flex-direction: column; gap: 5px; }
+.convite .rotulo { font-size: 12px; color: var(--suave); }
+.link-convite { width: 100%; font-size: 12px; padding: 5px 6px; border: 1px solid #d8cdb9; border-radius: 6px; background: #f7f2e8; color: var(--tinta); }
+.linha-botoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.codigo { font-size: 12px; color: var(--suave); }
+.codigo b { font-family: ui-monospace, monospace; color: var(--tinta); letter-spacing: .05em; }
+.membros { list-style: none; margin: 0; padding: 0; width: 100%; font-size: 13.5px; }
+.membros li { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-top: 1px solid #efe7d8; }
+.membros small { color: var(--suave); }
+.form-linha, .nova-leitura form.form-linha { display: flex; flex-direction: row; gap: 6px; margin-top: 6px; }
+.form-linha input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid #d8cdb9; border-radius: 6px; background: #fff; }
+.nova-leitura select { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid #d8cdb9; border-radius: 6px; background: #fff; }
+.aviso-convite { background: #f3e6cf; border-radius: 8px; padding: 8px 10px; font-size: 14px; margin: 0 0 6px; }
 .item-leitura { display: flex; align-items: center; gap: 6px; border-radius: 8px; padding: 2px; }
 .item-leitura.atual { background: #e7dcc8; }
 .link-leitura { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; color: var(--tinta); text-decoration: none; border-radius: 8px; min-width: 0; }
@@ -782,4 +808,5 @@ mark.marca-texto.pulso { animation: pulso 0.9s ease-out 1; }
   .btn-pequeno { padding: 9px 14px; font-size: 14px; }
   .campo-texto { font-size: 16px; } /* evita o zoom automático do iPhone ao digitar */
   .entrada-tag { font-size: 16px; }
+  .form-linha input, .nova-leitura input, .nova-leitura select { font-size: 16px; }
 }

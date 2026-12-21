@@ -81,6 +81,26 @@ O PDF precisa ter **texto selecionável** (não pode ser só uma imagem escanead
 
 ---
 
+### 5. Grupos separados (grupo de estudos, clube, disciplina…)
+
+Cada grupo vê só as suas leituras, notas, tags e o progresso de leitura. Quem não é do grupo não vê nem baixa o PDF.
+
+1. Rode de novo o `supabase/schema.sql` (a parte 3 cria os grupos).
+2. No site, abra **☰ Leituras → 👥 Grupos**, digite o nome e clique em **Criar**. Quem cria vira administrador.
+3. Abra o grupo e clique em **Copiar link**. Mande o link para as pessoas: ao abrir, elas criam a conta (ou entram) e já ficam no grupo. Também dá para digitar o código em **Entrar**.
+4. Ao adicionar uma leitura, escolha o grupo em **Quem pode ler**. Leituras que você adicionou (ou de grupos que você administra) têm um seletor para mudar de grupo.
+5. O administrador pode remover pessoas e **Gerar novo** link (o anterior para de funcionar).
+
+Leituras sem grupo continuam abertas a todos que têm conta. O livro definido no `config.js` não pode ser movido pelo site (para ninguém "tomar" um livro que outros já anotaram). Para pô-lo num grupo, rode no SQL Editor, trocando o código pelo do grupo:
+
+```sql
+insert into public.leituras (id, titulo, autor, pdf, grupo_id)
+select 'theory-of-society-v1', 'Theory of Society, vol. 1', 'Niklas Luhmann',
+       'storage:livros/theory-of-society-v1.pdf', id
+from public.grupos where codigo = 'CODIGO-DO-GRUPO'
+on conflict (id) do update set grupo_id = excluded.grupo_id;
+```
+
 ## Como usar (para o grupo)
 
 | Quero… | Como |

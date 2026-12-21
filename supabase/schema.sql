@@ -261,3 +261,208 @@ end $$;
 -- Quem fez login pode enviar PDFs de novas leituras para o bucket "livros"
 drop policy if exists "enviar livros logado" on storage.objects;
 create policy "enviar livros logado" on storage.objects for insert to authenticated with check (bucket_id = 'livros');
+
+-- ============================================================
+--  Parte 3: grupos (cada grupo vê só as suas leituras e notas)
+--  Uma leitura sem grupo continua aberta a todos que fizerem login.
+-- ============================================================
+
+create or replace function public.lc_gerar_codigo() returns text
+language sql volatile as $$
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 1 + floor(random() * 32)::int, 1), '')
+  from generate_series(1, 8)
+$$;
+
+create table if not exists public.grupos (
+  id          uuid primary key default gen_random_uuid(),
+  nome        text not null check (length(nome) between 1 and 80),
+  codigo      text not null unique default public.lc_gerar_codigo(),
+  criado_por  uuid references auth.users (id) on delete set null,
+  criado_em   timestamptz not null default now()
+);
+
+create table if not exists public.membros (
+  grupo_id    uuid not null references public.grupos (id) on delete cascade,
+  usuario_id  uuid not null references auth.users (id) on delete cascade,
+  nome        text not null default '',
+  papel       text not null default 'membro' check (papel in ('admin', 'membro')),
+  entrou_em   timestamptz not null default now(),
+  primary key (grupo_id, usuario_id)
+);
+create index if not exists membros_usuario_idx on public.membros (usuario_id);
+
+alter table public.leituras add column if not exists grupo_id uuid references public.grupos (id) on delete restrict;
+
+-- Funções de permissão (security definer para não cair em recursão nas políticas)
+create or replace function public.lc_membro(g uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from membros m where m.grupo_id = g and m.usuario_id = auth.uid())
+$$;
+create or replace function public.lc_admin(g uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from membros m where m.grupo_id = g and m.usuario_id = auth.uid() and m.papel = 'admin')
+$$;
+-- Pode ver um livro quem é do grupo dele (ou qualquer pessoa logada, se o livro não tem grupo)
+create or replace function public.lc_pode_ver(livro text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select not exists (
+    select 1 from leituras l
+    where l.id = livro and l.grupo_id is not null
+      and not exists (select 1 from membros m where m.grupo_id = l.grupo_id and m.usuario_id = auth.uid())
+  )
+$$;
+-- Mesma regra para o PDF no Storage
+create or replace function public.lc_pode_ler_pdf(arquivo text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select not exists (
+    select 1 from leituras l
+    where l.pdf = 'storage:livros/' || arquivo and l.grupo_id is not null
+      and not exists (select 1 from membros m where m.grupo_id = l.grupo_id and m.usuario_id = auth.uid())
+  )
+$$;
+-- Quais leituras estão em algum grupo (para o site esconder o livro do config.js de quem não é do grupo)
+create or replace function public.lc_livros_em_grupo() returns setof text
+language sql stable security definer set search_path = public as $$
+  select id from leituras where grupo_id is not null
+$$;
+
+-- Um livro que outras pessoas já anotaram não pode ser "tomado" por um grupo pelo site
+-- (para pôr num grupo o livro do config.js, veja o comando no README)
+create or replace function public.lc_livro_livre(livro text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select not exists (select 1 from anotacoes a where a.livro_id = livro and a.autor_id <> auth.uid())
+     and not exists (select 1 from progresso p where p.livro_id = livro and p.usuario_id <> auth.uid())
+$$;
+
+-- Quem cria o grupo vira administrador dele
+create or replace function public.lc_novo_grupo() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    new.criado_por := auth.uid();
+    new.criado_em := now();
+  end if;
+  return new;
+end $$;
+create or replace function public.lc_grupo_criado() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into membros (grupo_id, usuario_id, nome, papel)
+  select new.id, u.id, coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), split_part(u.email, '@', 1)), 'admin'
+  from auth.users u where u.id = new.criado_por
+  on conflict do nothing;
+  return new;
+end $$;
+drop trigger if exists lc_novo_grupo on public.grupos;
+create trigger lc_novo_grupo before insert on public.grupos for each row execute function public.lc_novo_grupo();
+drop trigger if exists lc_grupo_criado on public.grupos;
+create trigger lc_grupo_criado after insert on public.grupos for each row execute function public.lc_grupo_criado();
+
+-- Criar grupo (devolve o grupo já com o código do convite)
+create or replace function public.lc_criar_grupo(p_nome text) returns json
+language plpgsql security definer set search_path = public as $$
+declare g grupos;
+begin
+  if auth.uid() is null then raise exception 'Faça login primeiro.'; end if;
+  insert into grupos (nome) values (trim(p_nome)) returning * into g;
+  return json_build_object('id', g.id, 'nome', g.nome, 'codigo', g.codigo);
+end $$;
+
+-- Entrar num grupo com o código do convite
+create or replace function public.lc_entrar_no_grupo(p_codigo text) returns json
+language plpgsql security definer set search_path = public as $$
+declare g grupos;
+begin
+  if auth.uid() is null then raise exception 'Faça login primeiro.'; end if;
+  select * into g from grupos where codigo = upper(trim(p_codigo));
+  if g.id is null then raise exception 'Código de convite inválido.'; end if;
+  insert into membros (grupo_id, usuario_id, nome)
+  select g.id, u.id, coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), split_part(u.email, '@', 1))
+  from auth.users u where u.id = auth.uid()
+  on conflict do nothing;
+  return json_build_object('id', g.id, 'nome', g.nome);
+end $$;
+
+grant select, insert, update on public.grupos to authenticated;
+grant select, update, delete on public.membros to authenticated;
+grant execute on function public.lc_entrar_no_grupo(text), public.lc_criar_grupo(text), public.lc_livros_em_grupo() to authenticated;
+alter table public.grupos enable row level security;
+alter table public.membros enable row level security;
+
+drop policy if exists "ler" on public.grupos;
+drop policy if exists "criar" on public.grupos;
+drop policy if exists "editar" on public.grupos;
+create policy "ler" on public.grupos for select to authenticated using (public.lc_membro(id));
+create policy "criar" on public.grupos for insert to authenticated with check (auth.uid() is not null);
+create policy "editar" on public.grupos for update to authenticated using (public.lc_admin(id));
+
+drop policy if exists "ler" on public.membros;
+drop policy if exists "mudar papel" on public.membros;
+drop policy if exists "sair ou remover" on public.membros;
+create policy "ler" on public.membros for select to authenticated using (public.lc_membro(grupo_id));
+create policy "mudar papel" on public.membros for update to authenticated using (public.lc_admin(grupo_id));
+create policy "sair ou remover" on public.membros for delete to authenticated
+  using (usuario_id = auth.uid() or public.lc_admin(grupo_id));
+
+-- Leituras: cada grupo vê as suas; quem é admin do grupo também pode mudar ou tirar leituras dele
+drop policy if exists "ler" on public.leituras;
+drop policy if exists "criar" on public.leituras;
+drop policy if exists "editar proprias" on public.leituras;
+drop policy if exists "apagar proprias" on public.leituras;
+create policy "ler" on public.leituras for select to authenticated
+  using (grupo_id is null or public.lc_membro(grupo_id));
+create policy "criar" on public.leituras for insert to authenticated
+  with check (criado_por = auth.uid() and (grupo_id is null or public.lc_membro(grupo_id)) and public.lc_livro_livre(id));
+create policy "editar proprias" on public.leituras for update to authenticated
+  using (criado_por = auth.uid() or public.lc_admin(grupo_id))
+  with check (grupo_id is null or public.lc_membro(grupo_id));
+create policy "apagar proprias" on public.leituras for delete to authenticated
+  using (criado_por = auth.uid() or public.lc_admin(grupo_id));
+
+-- Notas, respostas, progresso e tags: só de livros que a pessoa pode ver
+drop policy if exists "ler anotacoes" on public.anotacoes;
+drop policy if exists "criar anotacoes" on public.anotacoes;
+create policy "ler anotacoes" on public.anotacoes for select to authenticated using (public.lc_pode_ver(livro_id));
+create policy "criar anotacoes" on public.anotacoes for insert to authenticated
+  with check (autor_id = auth.uid() and public.lc_pode_ver(livro_id));
+drop policy if exists "ler respostas" on public.respostas;
+drop policy if exists "criar respostas" on public.respostas;
+create policy "ler respostas" on public.respostas for select to authenticated using (public.lc_pode_ver(livro_id));
+create policy "criar respostas" on public.respostas for insert to authenticated
+  with check (autor_id = auth.uid() and public.lc_pode_ver(livro_id));
+
+drop policy if exists "ler" on public.progresso;
+drop policy if exists "gravar o proprio" on public.progresso;
+create policy "ler" on public.progresso for select to authenticated using (public.lc_pode_ver(livro_id));
+create policy "gravar o proprio" on public.progresso for insert to authenticated
+  with check (usuario_id = auth.uid() and public.lc_pode_ver(livro_id));
+
+drop policy if exists "ler" on public.tags;
+drop policy if exists "criar" on public.tags;
+create policy "ler" on public.tags for select to authenticated using (public.lc_pode_ver(livro_id));
+create policy "criar" on public.tags for insert to authenticated
+  with check (criado_por = auth.uid() and public.lc_pode_ver(livro_id));
+
+drop policy if exists "ler" on public.anotacao_tags;
+drop policy if exists "marcar" on public.anotacao_tags;
+create policy "ler" on public.anotacao_tags for select to authenticated using (public.lc_pode_ver(livro_id));
+create policy "marcar" on public.anotacao_tags for insert to authenticated
+  with check (criado_por = auth.uid() and public.lc_pode_ver(livro_id));
+
+drop policy if exists "ler" on public.tag_relacoes;
+drop policy if exists "criar" on public.tag_relacoes;
+create policy "ler" on public.tag_relacoes for select to authenticated using (public.lc_pode_ver(livro_id));
+create policy "criar" on public.tag_relacoes for insert to authenticated
+  with check (criado_por = auth.uid() and public.lc_pode_ver(livro_id));
+
+-- PDFs: quem não é do grupo não baixa o arquivo
+drop policy if exists "ler livros logado" on storage.objects;
+create policy "ler livros logado" on storage.objects for select to authenticated
+  using (bucket_id = 'livros' and public.lc_pode_ler_pdf(name));
+
+do $$ declare t text; begin
+  foreach t in array array['grupos', 'membros'] loop
+    begin execute format('alter publication supabase_realtime add table public.%I', t);
+    exception when duplicate_object then null; end;
+  end loop;
+end $$;

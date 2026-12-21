@@ -16,6 +16,7 @@
       <div class="login-icone">📖</div>
       <h1 class="titulo-site">Leitura Coletiva</h1>
       <p class="login-sub">Entre para ler e comentar com o grupo.</p>
+      <p class="aviso-convite" hidden>Você recebeu um convite para um grupo. Entre ou crie sua conta para participar.</p>
       <label class="campo-nome" hidden>Seu nome
         <input name="nome" type="text" autocomplete="name" maxlength="60">
       </label>
@@ -107,13 +108,28 @@
         <button class="btn-icone" id="fechar-leituras" title="Fechar">✕</button>
       </div>
       <div id="lista-leituras" class="lista-leituras"></div>
+      <details id="secao-grupos" class="nova-leitura secao-grupos">
+        <summary>👥 Grupos</summary>
+        <p class="dica">Cada grupo vê só as suas leituras, notas e tags. Convide as pessoas mandando o link do grupo.</p>
+        <div id="lista-grupos" class="lista-grupos"></div>
+        <form id="form-grupo" class="form-linha">
+          <input name="nome" required maxlength="80" placeholder="Nome do novo grupo">
+          <button class="btn-pequeno" type="submit">Criar</button>
+        </form>
+        <form id="form-convite" class="form-linha">
+          <input name="codigo" required maxlength="20" placeholder="Código de convite" autocapitalize="characters">
+          <button class="btn-pequeno" type="submit">Entrar</button>
+        </form>
+        <p class="form-status grupos-status" role="status"></p>
+      </details>
       <details id="nova-leitura" class="nova-leitura">
         <summary>+ Adicionar leitura</summary>
         <form id="form-leitura">
           <label>Título <input name="titulo" required maxlength="200"></label>
           <label>Autor(a) <input name="autor" maxlength="200"></label>
           <label>Arquivo PDF <input name="arquivo" type="file" accept="application/pdf,.pdf" required></label>
-          <p class="dica">O PDF fica guardado no espaço privado do grupo: só quem faz login consegue abrir.</p>
+          <label>Quem pode ler <select name="grupo"></select></label>
+          <p class="dica">O PDF fica guardado num espaço privado: só quem é do grupo escolhido consegue abrir.</p>
           <button class="btn-pequeno" type="submit">Adicionar</button>
           <p class="form-status" role="status"></p>
         </form>

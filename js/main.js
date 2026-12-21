@@ -20,6 +20,8 @@ function mostrarLogin() {
   document.querySelectorAll("#login .titulo-site").forEach((t) => (t.textContent = config.nomeSite || "Leitura Coletiva"));
   const form = $("#login-form");
   form.querySelector(".aviso-demo").hidden = !store.demo;
+  form.querySelector(".aviso-convite").hidden = !localStorage.getItem("leitura-coletiva:convite");
+  if (localStorage.getItem("leitura-coletiva:convite") && (config.permitirCadastro || store.demo)) alternarCadastro(true);
   form.querySelector(".alternar-cadastro").hidden = !(config.permitirCadastro || store.demo);
   form.email.focus();
 }
@@ -73,11 +75,33 @@ $("#btn-sair").addEventListener("click", async () => {
 });
 
 // ------------------------------------------------------------ leitor
-async function escolherLeitura() {
+// Link de convite (?convite=CODIGO): guarda até a pessoa entrar
+const conviteNaUrl = new URLSearchParams(location.search).get("convite");
+if (conviteNaUrl) {
+  localStorage.setItem("leitura-coletiva:convite", conviteNaUrl);
+  history.replaceState(null, "", location.pathname);
+}
+async function aceitarConvite() {
+  const codigo = localStorage.getItem("leitura-coletiva:convite");
+  if (!codigo) return null;
+  localStorage.removeItem("leitura-coletiva:convite");
+  try {
+    const g = await store.entrarNoGrupo(codigo);
+    aviso(`Bem-vindo(a) ao grupo "${g.nome}"!`);
+    return g;
+  } catch (e) {
+    aviso(e.message || String(e), "erro");
+    return null;
+  }
+}
+
+async function escolherLeitura(grupoNovo) {
   const leituras = await store.listarLeituras();
-  const pedida = new URLSearchParams(location.search).get("leitura") || localStorage.getItem("leitura-coletiva:ultima");
-  const atual = leituras.find((l) => l.id === pedida) || leituras[0];
-  localStorage.setItem("leitura-coletiva:ultima", atual.id);
+  let pedida = new URLSearchParams(location.search).get("leitura") || localStorage.getItem("leitura-coletiva:ultima");
+  // quem acabou de entrar num grupo abre a primeira leitura dele
+  if (grupoNovo) pedida = leituras.find((l) => l.grupo_id === grupoNovo.id)?.id || pedida;
+  const atual = leituras.find((l) => l.id === pedida) || leituras[0] || null;
+  if (atual) localStorage.setItem("leitura-coletiva:ultima", atual.id);
   return { leituras, atual };
 }
 
@@ -88,12 +112,21 @@ async function abrirLeitor() {
   $("#usuario-nome").textContent = store.usuario?.nome || "";
   if (livro) return;
 
-  const { leituras, atual } = await escolherLeitura();
+  const grupoNovo = await aceitarConvite();
+  const { leituras, atual } = await escolherLeitura(grupoNovo);
+  const grupos = await store.listarGrupos();
+  const gaveta = new GavetaLeituras({ store, el: $("#gaveta-leituras"), botao: $("#btn-leituras"), atual, leituras, grupos });
+  if (!atual) {
+    // nenhuma leitura visível: a pessoa ainda não está em nenhum grupo
+    $("#carregando").textContent = "Você ainda não participa de nenhuma leitura. Use o link de convite que recebeu ou o código do grupo (☰ Leituras → Grupos).";
+    $("#titulo-leitura").textContent = config.nomeSite || "Leitura Coletiva";
+    gaveta.abrir();
+    return;
+  }
   store.definirLivro(atual.id);
   document.title = atual.titulo;
   $("#titulo-leitura").textContent = atual.titulo;
   $("#titulo-leitura").title = atual.autor ? `${atual.titulo} — ${atual.autor}` : atual.titulo;
-  new GavetaLeituras({ store, el: $("#gaveta-leituras"), botao: $("#btn-leituras"), atual, leituras });
 
   livro = new Livro({
     palco: $("#palco"),

@@ -30,6 +30,7 @@ export class Anotacoes {
     this.selecaoAtual = null;
 
     livro.on("paginaCriada", (num, el) => this.#desenharGrifos(num, el));
+    livro.texto.fonteAnotacoes = (num) => this.#daPagina(num).filter((a) => this.#passaFiltro(a));
     livro.on("mudanca", () => this.renderizarMargens());
     this.#montarBarra();
     this.#montarFiltros();
@@ -65,6 +66,8 @@ export class Anotacoes {
       const el = this.livro.elementoDaPagina(num);
       if (el) this.#desenharGrifos(num, el);
     }
+    this.livro.texto.ativa = this.ativa;
+    if (this.livro.modo === "texto") this.livro.texto.redesenhar();
     this.renderizarMargens();
     this.#atualizarFiltroAutores();
     if (!this.painel.hidden) this.renderizarPainel();
@@ -104,11 +107,11 @@ export class Anotacoes {
   }
 
   #marcarGrifos(id, classe, ligar) {
-    document.querySelectorAll(`.grifo[data-id="${CSS.escape(id)}"]`).forEach((g) => g.classList.toggle(classe, ligar));
+    document.querySelectorAll(`.grifo[data-id="${CSS.escape(id)}"], .marca-texto[data-id="${CSS.escape(id)}"]`).forEach((g) => g.classList.toggle(classe, ligar));
   }
 
   #pulsar(id) {
-    const gs = document.querySelectorAll(`.grifo[data-id="${CSS.escape(id)}"]`);
+    const gs = document.querySelectorAll(`.grifo[data-id="${CSS.escape(id)}"], .marca-texto[data-id="${CSS.escape(id)}"]`);
     gs.forEach((g) => { g.classList.remove("pulso"); void g.offsetWidth; g.classList.add("pulso"); });
   }
 
@@ -144,6 +147,13 @@ export class Anotacoes {
     if (!sel || sel.isCollapsed || !sel.rangeCount) return this.#esconderBarra();
     const range = sel.getRangeAt(0);
     const noInicio = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    if (noInicio?.closest(".coluna-texto")) {
+      const r = this.livro.texto.selecao(range);
+      const trecho = sel.toString().replace(/\s+/g, " ").trim();
+      if (!r || !trecho) return this.#esconderBarra();
+      this.selecaoAtual = { pagina: r.pagina, retangulos: juntarLinhas(r.brutos), trecho: trecho.slice(0, 2000) };
+      return this.#mostrarBarra(range);
+    }
     const camadaTexto = noInicio?.closest(".textLayer");
     const pagEl = noInicio?.closest(".slot .pagina, .caixa-pagina .pagina");
     if (!camadaTexto || !pagEl) return this.#esconderBarra();
@@ -160,7 +170,10 @@ export class Anotacoes {
     const trecho = sel.toString().replace(/\s+/g, " ").trim();
     if (!retangulos.length || !trecho) return this.#esconderBarra();
     this.selecaoAtual = { pagina: Number(pagEl.dataset.pagina), retangulos, trecho: trecho.slice(0, 2000) };
+    this.#mostrarBarra(range);
+  }
 
+  #mostrarBarra(range) {
     const b = range.getBoundingClientRect();
     const barra = this.barra;
     barra.hidden = false;
@@ -237,7 +250,7 @@ export class Anotacoes {
     const foco = this.#guardarFoco();
     this.palco.querySelectorAll(".margem").forEach((m) => m.replaceChildren());
     if (this.palco.classList.contains("sem-margem")) return;
-    for (const { num, el, margem } of this.livro.paginasVisiveis()) {
+    for (const { num, el, margem, ancora } of this.livro.paginasVisiveis()) {
       if (!margem) continue;
       const lista = this.#daPagina(num).filter((a) => this.#passaFiltro(a));
       if (!lista.length || !el) continue;
@@ -246,15 +259,16 @@ export class Anotacoes {
         margem.append(c);
         return { a, c };
       });
-      requestAnimationFrame(() => this.#posicionar(margem, el, cards));
+      requestAnimationFrame(() => this.#posicionar(margem, el, cards, ancora));
     }
     this.#restaurarFoco(foco);
   }
 
-  #posicionar(margem, pagEl, cards) {
+  #posicionar(margem, pagEl, cards, ancora) {
     const R = (pagEl.querySelector(".pagina-miolo") || pagEl).getBoundingClientRect();
     const M = margem.getBoundingClientRect();
-    const desejado = (a) => R.top + topo(a) * R.height - M.top + margem.scrollTop - 6;
+    const y = (a) => (ancora ? ancora(a) : R.top + topo(a) * R.height);
+    const desejado = (a) => y(a) - M.top + margem.scrollTop - 6;
     let fundo = 0;
     // a nota ativa fica na altura exata do grifo; as outras se acomodam ao redor
     const iAtiva = cards.findIndex(({ a }) => a.id === this.ativa);
@@ -623,6 +637,9 @@ export class Anotacoes {
     this.palco.addEventListener("click", (e) => {
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed) return;
+      const marca = e.target.closest(".marca-texto");
+      if (marca) return this.ativar(marca.dataset.id);
+      if (e.target.closest(".coluna-texto")) return this.desativar();
       const pagEl = e.target.closest(".slot .pagina, .caixa-pagina .pagina");
       if (!pagEl || this.livro.el.classList.contains("cursor-virar")) return;
       const R = pagEl.querySelector(".pagina-miolo").getBoundingClientRect();

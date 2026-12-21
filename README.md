@@ -8,7 +8,8 @@ Um site para ler um livro em PDF junto com um grupo, mesmo à distância.
 - Cada grifo ganha uma **nota na margem**, ao lado da página (marginália). Qualquer pessoa do grupo pode **responder**.
 - O botão **Notas** lista todas as marcações do livro, com filtro por pessoa, cor e tag.
 - **Tags compartilhadas** nas notas, com **relações entre tags** ("contrapõe-se a", "é exemplo de"...) e um mapa.
-- **Dois modos de leitura**: livro aberto (📖) ou uma página embaixo da outra, rolando (📜). Os dois têm **zoom**.
+- **Três modos de leitura**: livro aberto (📖), páginas do PDF uma embaixo da outra (📜) ou **texto corrido** (Aa), com o texto do PDF reorganizado numa coluna confortável, no estilo do Medium. Todos têm **zoom**, e os grifos e notas aparecem nos três.
+- **Leitura simultânea**: o topo mostra quantas pessoas estão lendo agora, e a barra do rodapé mostra em que página cada uma está, ao vivo. Notas e respostas aparecem para todos sem recarregar.
 - **Barra de progresso** no rodapé: quanto você já leu e em que página cada pessoa do grupo está.
 - **Várias leituras**: a aba **Leituras**, à esquerda, troca de livro e permite adicionar novos PDFs.
 - **Exportar** o PDF com as anotações (só as suas, as de todos ou as filtradas), como anotações de PDF que abrem no Acrobat, Preview e Zotero.
@@ -94,6 +95,7 @@ O PDF precisa ter **texto selecionável** (não pode ser só uma imagem escanead
 | Pôr tags | Abra a nota e escreva no campo **+ tag** (Enter). Tags existentes aparecem como sugestão |
 | Relacionar tags | **Notas → aba Tags**: escolha duas tags e o tipo de relação |
 | Ler rolando | Botão 📜 no topo (📖 volta ao livro aberto) |
+| Ler como artigo | Botão **Aa** no topo: texto corrido, sem a diagramação do PDF |
 | Zoom | Botões − e + no topo, ou Ctrl + roda do mouse; clique no % para voltar a 100% |
 | Ir para um trecho do livro | Clique na barra de progresso do rodapé |
 | Trocar de livro | **☰ Leituras**, no canto esquerdo |
@@ -126,6 +128,7 @@ js/tags.js            aba de tags, relações e mapa
 js/progresso.js       barra de progresso de leitura
 js/leituras.js        aba lateral com as leituras
 js/export.js          exportação do PDF anotado
+js/texto.js           modo texto corrido (extrai e reorganiza o texto do PDF)
 supabase/schema.sql   tabelas e regras de segurança do banco
 livros/exemplo.pdf    livro de exemplo
 vendor/               bibliotecas: pdf.js (Mozilla, Apache 2.0), pdf-lib (MIT) e supabase-js (MIT)

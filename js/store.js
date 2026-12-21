@@ -254,6 +254,19 @@ class StoreSupabase {
     return data;
   }
 
+  // Quem está com esta leitura aberta agora (Realtime Presence, sem gravar nada no banco).
+  presenca(dados, cb) {
+    const ch = this.sb.channel("presenca-" + this.livroId, { config: { presence: { key: this.usuario.id } } });
+    ch.on("presence", { event: "sync" }, () => {
+      const estado = ch.presenceState();
+      cb(Object.values(estado).map((l) => l[l.length - 1]));
+    });
+    ch.subscribe((status) => { if (status === "SUBSCRIBED") ch.track(dados); });
+    this.canalPresenca = ch;
+  }
+
+  atualizarPresenca(dados) { this.canalPresenca?.track(dados); }
+
   // Avisa quando alguém do grupo cria, edita ou apaga algo.
   assinar(cb) {
     if (this.canal) this.sb.removeChannel(this.canal);
@@ -455,4 +468,26 @@ class StoreLocal {
   async meusProgressos() { return this.#ler("progresso").filter((p) => p.usuario_id === this.usuario.id); }
 
   assinar(cb) { this.ouvintes = [cb]; }
+
+  // no modo demonstração, só as abas abertas neste navegador
+  presenca(dados, cb) {
+    this.bc = new BroadcastChannel("leitura-coletiva-presenca:" + this.livroId);
+    this.presentes = new Map([[this.usuario.id, { ...dados, visto: Date.now() }]]);
+    const emitir = () => {
+      const agora = Date.now();
+      for (const [k, v] of this.presentes) if (agora - v.visto > 15000) this.presentes.delete(k);
+      cb([...this.presentes.values()]);
+    };
+    this.bc.onmessage = (e) => { this.presentes.set(e.data.id, { ...e.data, visto: Date.now() }); emitir(); };
+    this.dadosPresenca = dados;
+    setInterval(() => { this.bc.postMessage(this.dadosPresenca); emitir(); }, 5000);
+    this.bc.postMessage(dados);
+    emitir();
+  }
+
+  atualizarPresenca(dados) {
+    this.dadosPresenca = dados;
+    this.presentes?.set(this.usuario.id, { ...dados, visto: Date.now() });
+    this.bc?.postMessage(dados);
+  }
 }

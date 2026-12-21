@@ -46,7 +46,8 @@
         <span class="divisor"></span>
         <div class="alternador" role="group" aria-label="Modo de leitura">
           <button id="modo-livro" title="Livro aberto (uma ou duas páginas)">📖</button>
-          <button id="modo-rolagem" title="Uma página, rolando para baixo">📜</button>
+          <button id="modo-rolagem" title="Páginas do PDF, rolando para baixo">📜</button>
+          <button id="modo-texto" title="Texto corrido, como um artigo (estilo Medium)" class="btn-aa">Aa</button>
         </div>
         <span class="divisor"></span>
         <button class="btn-icone" id="zoom-menos" title="Diminuir (Ctrl + roda do mouse)">−</button>
@@ -54,6 +55,7 @@
         <button class="btn-icone" id="zoom-mais" title="Aumentar (Ctrl + roda do mouse)">+</button>
       </div>
       <div class="topo-dir">
+        <span id="lendo-agora" class="lendo-agora" hidden></span>
         <button class="btn-topo" id="btn-notas" title="Notas e tags">💬 <span>Notas</span> <b id="contador-notas">0</b></button>
         <button class="btn-topo" id="btn-exportar" title="Baixar o PDF com as anotações">⤓ <span>Exportar</span></button>
         <span id="usuario-nome" class="usuario"></span>
@@ -80,6 +82,7 @@
       </div>
       <aside class="margem margem-dir" aria-label="Notas da página da direita"></aside>
       <div id="rolagem" class="rolagem"></div>
+      <div id="texto" class="texto-corrido"></div>
       <div id="carregando" class="carregando">Abrindo o livro…</div>
     </main>
 

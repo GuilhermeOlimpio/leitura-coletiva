@@ -99,6 +99,7 @@ async function abrirLeitor() {
     palco: $("#palco"),
     livro: $("#livro"),
     rolagem: $("#rolagem"),
+    texto: $("#texto"),
     margemEsq: $(".margem-esq"),
     margemDir: $(".margem-dir"),
     chave: atual.id,
@@ -134,6 +135,7 @@ async function abrirLeitor() {
   const atualizarModo = () => {
     $("#modo-livro").classList.toggle("ligado", livro.modo === "livro");
     $("#modo-rolagem").classList.toggle("ligado", livro.modo === "rolagem");
+    $("#modo-texto").classList.toggle("ligado", livro.modo === "texto");
     $("#zoom-valor").textContent = Math.round(livro.zoom * 100) + "%";
     atualizarNav();
   };
@@ -158,10 +160,20 @@ async function abrirLeitor() {
     else anotacoes.agendarRecarga();
   });
 
+  // quem está lendo agora
+  const dadosPresenca = () => ({ id: store.usuario.id, nome: store.usuario.nome, pagina: livro.atual, modo: livro.modo });
+  try { store.presenca(dadosPresenca(), (lista) => barra.definirOnline(lista)); } catch (e) { console.warn(e); }
+  let timerPresenca;
+  livro.on("mudanca", () => {
+    clearTimeout(timerPresenca);
+    timerPresenca = setTimeout(() => store.atualizarPresenca(dadosPresenca()), 1500);
+  });
+
   $("#btn-anterior").addEventListener("click", () => livro.voltar());
   $("#btn-proxima").addEventListener("click", () => livro.avancar());
   $("#modo-livro").addEventListener("click", () => livro.definirModo("livro"));
   $("#modo-rolagem").addEventListener("click", () => livro.definirModo("rolagem"));
+  $("#modo-texto").addEventListener("click", () => livro.definirModo("texto"));
   $("#zoom-mais").addEventListener("click", () => livro.aumentarZoom());
   $("#zoom-menos").addEventListener("click", () => livro.diminuirZoom());
   $("#zoom-valor").addEventListener("click", () => livro.definirZoom(1));

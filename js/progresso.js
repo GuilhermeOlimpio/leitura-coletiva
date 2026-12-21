@@ -1,6 +1,6 @@
 // Barra inferior: quanto do livro você já leu e onde está cada pessoa do grupo.
 
-import { h, iniciais, corDaPessoa } from "./util.js";
+import { h, iniciais, corDaPessoa, aviso } from "./util.js";
 
 export class BarraProgresso {
   constructor({ livro, store, el }) {
@@ -28,6 +28,24 @@ export class BarraProgresso {
       this.trilho.title = `Ir para a página ${Math.min(livro.total, Math.max(1, pag))}`;
     });
     livro.on("mudanca", () => this.atualizar());
+    this.online = [];
+    this.selo = document.getElementById("lendo-agora");
+    this.selo?.addEventListener("click", () => {
+      if (!this.online.length) return;
+      aviso("Lendo agora: " + this.online.map((p) => `${p.nome} (p. ${p.pagina})`).join(", "));
+    });
+  }
+
+  // Pessoas com a leitura aberta neste momento (vem do Realtime).
+  definirOnline(lista) {
+    const eu = this.store.usuario?.id;
+    this.online = lista.filter((p) => p && p.id !== eu);
+    if (this.selo) {
+      this.selo.hidden = !this.online.length;
+      this.selo.textContent = `👥 ${this.online.length + 1} lendo agora`;
+      this.selo.title = "Com você: " + this.online.map((p) => `${p.nome} (p. ${p.pagina})`).join(", ");
+    }
+    this.atualizar(false);
   }
 
   async carregar() {
@@ -51,10 +69,16 @@ export class BarraProgresso {
     this.texto.textContent = `Você leu ${pct(this.max)}% · está na p. ${atual} de ${total}`;
     this.texto.title = `Página mais adiantada que você já abriu: ${this.max}`;
 
-    this.pessoas.replaceChildren(...this.outros.map((p) => h("span", {
-      class: "pessoa",
+    // junta o progresso salvo com quem está online agora
+    const pessoas = new Map(this.outros.map((p) => [p.usuario_id, { ...p, online: false }]));
+    for (const o of this.online || []) {
+      const p = pessoas.get(o.id) || { usuario_id: o.id, usuario_nome: o.nome, pagina_max: o.pagina };
+      pessoas.set(o.id, { ...p, pagina_atual: o.pagina, online: true });
+    }
+    this.pessoas.replaceChildren(...[...pessoas.values()].map((p) => h("span", {
+      class: "pessoa" + (p.online ? " online" : ""),
       style: { left: ((p.pagina_atual - 1) / Math.max(1, total - 1)) * 100 + "%", background: corDaPessoa(p.usuario_id) },
-      title: `${p.usuario_nome}: p. ${p.pagina_atual} (leu ${pct(p.pagina_max)}%)`,
+      title: `${p.usuario_nome}: p. ${p.pagina_atual} (leu ${pct(p.pagina_max)}%)${p.online ? " · lendo agora" : ""}`,
       onclick: () => this.livro.irPara(p.pagina_atual),
     }, iniciais(p.usuario_nome))));
 

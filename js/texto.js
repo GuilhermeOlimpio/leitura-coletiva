@@ -118,7 +118,7 @@ export class VistaTexto {
     const moda = (vals) => {
       const m = new Map();
       for (const v of vals) { const k = Math.round(v); m.set(k, (m.get(k) || 0) + 1); }
-      return [...m].sort((a, b) => b[1] - a[1])[0][0];
+      return [...m].sort((a, b) => b[1] - a[1])[0]?.[0];
     };
     const deCorpo = linhas.filter((l) => Math.abs(l.tam - corpo) < 0.6);
     const base = deCorpo.length ? deCorpo : linhas;

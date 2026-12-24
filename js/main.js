@@ -6,6 +6,9 @@ import { BarraProgresso } from "./progresso.js";
 import { GavetaLeituras } from "./leituras.js";
 import { Fichario } from "./fichario.js";
 import { aviso } from "./util.js";
+import { aplicarIcones } from "./icones.js";
+
+aplicarIcones();
 
 const config = window.LEITURA_CONFIG || {};
 const store = criarStore(config);
@@ -119,7 +122,7 @@ async function abrirLeitor() {
   const gaveta = new GavetaLeituras({ store, el: $("#gaveta-leituras"), botao: $("#btn-leituras"), atual, leituras, grupos });
   if (!atual) {
     // nenhuma leitura visível: a pessoa ainda não está em nenhum grupo
-    $("#carregando").textContent = "Você ainda não participa de nenhuma leitura. Use o link de convite que recebeu ou o código do grupo (☰ Leituras → Grupos).";
+    $("#carregando").textContent = "Você ainda não participa de nenhuma leitura. Use o link de convite que recebeu ou o código do grupo (menu Leituras, seção Grupos).";
     $("#titulo-leitura").textContent = config.nomeSite || "Leitura Coletiva";
     gaveta.abrir();
     return;

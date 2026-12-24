@@ -1,5 +1,6 @@
 // Grifos, sublinhados e comentários na margem (marginália).
 
+import { icone } from "./icones.js";
 import { h, tempoRelativo, dataCompleta, iniciais, corDaPessoa, aviso } from "./util.js";
 
 export const CORES = [
@@ -381,7 +382,7 @@ export class Anotacoes {
       if (this.aoCriarFicha && !editando) {
         c.append(h("div", { class: "acoes-ficha" },
           h("button", { class: "btn-link", title: "Criar uma ficha no fichário (Zettelkasten) a partir deste grifo", onclick: () => this.aoCriarFicha(a) },
-            "🗂 Levar para o fichário")));
+            icone("fichario"), " Levar para o fichário")));
       }
     } else if (n) {
       c.append(h("div", { class: "nota-contagem" }, n === 1 ? "1 resposta" : `${n} respostas`));

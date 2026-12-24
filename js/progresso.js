@@ -1,6 +1,7 @@
 // Barra inferior: quanto do livro você já leu e onde está cada pessoa do grupo.
 
 import { h, iniciais, corDaPessoa, aviso } from "./util.js";
+import { icone } from "./icones.js";
 
 export class BarraProgresso {
   constructor({ livro, store, el }) {
@@ -42,7 +43,7 @@ export class BarraProgresso {
     this.online = lista.filter((p) => p && p.id !== eu);
     if (this.selo) {
       this.selo.hidden = !this.online.length;
-      this.selo.textContent = `👥 ${this.online.length + 1} lendo agora`;
+      this.selo.replaceChildren(icone("pessoas"), ` ${this.online.length + 1} lendo agora`);
       this.selo.title = "Com você: " + this.online.map((p) => `${p.nome} (p. ${p.pagina})`).join(", ");
     }
     this.atualizar(false);

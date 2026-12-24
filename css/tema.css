@@ -45,7 +45,7 @@ body { font-family: var(--fonte-texto); }
 .cartao-login {
   background: var(--branco); border: 1px solid var(--preto); border-radius: 0; box-shadow: none;
 }
-.login-icone { filter: grayscale(1); }
+.login-icone { font-size: 40px; line-height: 1; display: flex; justify-content: center; }
 .login-sub { color: var(--texto-2); }
 .cartao-login label { color: var(--texto-2); }
 .cartao-login input { border: 1px solid var(--linha); border-radius: 3px; }
@@ -97,7 +97,6 @@ body { font-family: var(--fonte-texto); }
 .barra-selecao { background: var(--preto); border-radius: 3px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
 .estilo { font-family: var(--fonte-titulo); color: var(--branco); border-radius: 3px; }
 .estilo.ligado { background: rgba(255, 255, 255, 0.22); }
-.ic-grifo { color: var(--preto); }
 
 /* ------------------------------------------------ marginália */
 .nota {
@@ -188,3 +187,35 @@ body { font-family: var(--fonte-texto); }
 .toast { background: var(--preto); border-radius: 3px; box-shadow: none; }
 .modal { background: var(--branco); border-radius: 0; border: 1px solid var(--preto); box-shadow: none; }
 .modal-fundo { background: rgba(255, 255, 255, 0.75); }
+
+/* ------------------------------------------------ ícones (traço fino, no lugar dos emojis) */
+.icone { display: inline-block; width: 1.05em; height: 1.05em; vertical-align: -0.16em; flex: none; }
+.ic { display: inline-flex; align-items: center; }
+.btn-icone .icone { width: 20px; height: 20px; vertical-align: middle; }
+.btn-icone { display: inline-flex; align-items: center; justify-content: center; }
+.btn-topo .icone { width: 16px; height: 16px; }
+.alternador button { display: inline-flex; align-items: center; justify-content: center; filter: none; opacity: 1; color: var(--texto-3); padding: 4px 9px; }
+.alternador button .icone { width: 18px; height: 18px; }
+.alternador button.ligado { color: var(--preto); }
+.btn-aa { font: inherit !important; }
+.estilo { display: inline-flex; align-items: center; justify-content: center; }
+.estilo .icone { width: 18px; height: 18px; }
+.fechar-barra { display: none; align-items: center; justify-content: center; }
+.barra-selecao.acoplada .fechar-barra { display: inline-flex; }
+.fechar-barra .icone { width: 20px; height: 20px; }
+.secao-grupos summary .icone, .titulo-secao .icone { width: 15px; height: 15px; }
+.aba .icone { width: 15px; height: 15px; vertical-align: -0.15em; }
+.lendo-agora { display: inline-flex; align-items: center; gap: 5px; }
+.lendo-agora .icone { width: 14px; height: 14px; }
+.meta-ficha .icone { width: 12px; height: 12px; vertical-align: -0.1em; }
+.ligacao { display: inline-flex; align-items: center; gap: 2px; }
+.ligacao .icone { width: 12px; height: 12px; }
+.nav-ficha .btn-link { display: inline-flex; align-items: center; gap: 2px; }
+.nav-ficha .icone { width: 14px; height: 14px; }
+.filho-ficha { display: flex; align-items: center; gap: 2px; }
+.filho-ficha > .icone { width: 14px; height: 14px; color: var(--texto-3); }
+.acoes-ficha .btn-link { display: inline-flex; align-items: center; gap: 5px; }
+.acoes-ficha .icone { width: 14px; height: 14px; }
+@media (max-width: 620px) { #btn-sair span { display: none; } }
+.ic { font-style: normal; }
+.entrada-tag { border-color: var(--linha) !important; color: var(--texto-2); }

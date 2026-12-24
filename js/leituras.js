@@ -1,6 +1,7 @@
 // Aba lateral esquerda: escolher a leitura, adicionar novas e cuidar dos grupos.
 
 import { h, aviso } from "./util.js";
+import { icone } from "./icones.js";
 
 export class GavetaLeituras {
   constructor({ store, el, botao, atual, leituras, grupos }) {
@@ -57,11 +58,11 @@ export class GavetaLeituras {
     const abertas = this.leituras.filter((l) => !l.grupo_id || !this.grupos.some((g) => g.id === l.grupo_id));
     const blocos = [];
     for (const { g, itens } of secoes) {
-      blocos.push(h("div", { class: "titulo-secao" }, "👥 " + g.nome));
+      blocos.push(h("div", { class: "titulo-secao" }, icone("pessoas"), " " + g.nome));
       blocos.push(...(itens.length ? itens.map((l) => this.#item(l, pct)) : [h("p", { class: "vazio-secao" }, "Nenhuma leitura neste grupo ainda.")]));
     }
     if (abertas.length) {
-      if (this.grupos.length) blocos.push(h("div", { class: "titulo-secao" }, "🌐 Abertas a todos"));
+      if (this.grupos.length) blocos.push(h("div", { class: "titulo-secao" }, icone("mundo"), " Abertas a todos"));
       blocos.push(...abertas.map((l) => this.#item(l, pct)));
     }
     if (!this.leituras.length) {

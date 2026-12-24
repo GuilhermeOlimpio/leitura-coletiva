@@ -1,9 +1,10 @@
 // Aba "Fichas": fichário à maneira do Zettelkasten de Luhmann.
 // Cada ficha tem um número de posição (1, 1a, 1a1, 1b, 2…): ramificar cria 1a a partir de 1,
 // seguir cria 1b a partir de 1a. Ligações entre fichas são escritas no texto como [[1a]].
-// A ficha nasce pessoal (🔒) e pode ser publicada no fichário do grupo (👥).
+// A ficha nasce pessoal e pode ser publicada no fichário do grupo.
 
 import { h, aviso, tempoRelativo } from "./util.js";
+import { icone } from "./icones.js";
 
 // ------------------------------------------------------------ números
 export function partes(n) {
@@ -163,8 +164,8 @@ export class Fichario {
     });
     const filtro = h("select", { class: "filtro-fichas" },
       h("option", { value: "todas" }, "Todas que posso ver"),
-      h("option", { value: "minhas" }, "🔒 Só as minhas"),
-      h("option", { value: "grupo" }, "👥 Publicadas no grupo"));
+      h("option", { value: "minhas" }, "Só as minhas (pessoais)"),
+      h("option", { value: "grupo" }, "Publicadas no grupo"));
     filtro.value = this.filtro;
     filtro.addEventListener("change", () => { this.filtro = filtro.value; this.renderizar(); });
     const aba = (v, rotulo) => h("button", {
@@ -185,7 +186,7 @@ export class Fichario {
     if (!this.fichas.length) {
       return h("div", { class: "lista-fichas" },
         h("p", { class: "painel-vazio" },
-          "Nenhuma ficha ainda. Abra uma nota e clique em “🗂 Levar para o fichário”, ou crie uma ficha nova."),
+          "Nenhuma ficha ainda. Abra uma nota e clique em “Levar para o fichário”, ou crie uma ficha nova."),
         h("p", { class: "dica" },
           "Como no Zettelkasten de Luhmann, cada ficha tem um número de posição: 1, 2, 3… Para desenvolver uma ideia, ",
           "ramifique (1 → 1a → 1a1) ou siga a sequência (1a → 1b). Ligue fichas distantes escrevendo [[número]] no texto."));
@@ -197,9 +198,9 @@ export class Fichario {
         h("span", { class: "num-ficha" }, f.numero),
         h("span", { class: "titulo-ficha" }, f.titulo || (f.texto || "").split("\n")[0].slice(0, 80) || "(sem título)"),
         h("span", { class: "meta-ficha" },
-          f.publica ? "" : "🔒",
+          f.publica ? null : h("span", { title: "Pessoal" }, icone("cadeado")),
           !this.#minha(f) ? ` ${f.autor_nome}` : "",
-          ligacoesDe(f.texto).length ? ` ↗${ligacoesDe(f.texto).length}` : ""),
+          ligacoesDe(f.texto).length ? h("span", { title: "Ligações" }, " ", icone("ligacao"), ligacoesDe(f.texto).length) : null),
       );
     }));
   }
@@ -239,7 +240,7 @@ export class Fichario {
           class: "ligacao" + (existe ? "" : " quebrada"),
           title: existe ? this.#porNumero(m[1]).titulo || "" : "Ficha inexistente ou pessoal de outra pessoa",
           onclick: () => this.abrirNumero(m[1]),
-        }, "→ " + m[1]));
+        }, icone("seta-dir"), m[1]));
         ult = m.index + m[0].length;
       }
       texto(b.slice(ult));
@@ -261,16 +262,16 @@ export class Fichario {
 
     return h("article", { class: "ficha-aberta" + (f.publica ? "" : " pessoal") },
       h("div", { class: "nav-ficha" },
-        h("button", { class: "btn-link", onclick: () => { this.vista = "sequencia"; this.renderizar(); } }, "← Fichário"),
+        h("button", { class: "btn-link", onclick: () => { this.vista = "sequencia"; this.renderizar(); } }, icone("seta-esq"), " Fichário"),
         h("span", {},
-          ant ? h("button", { class: "btn-link", title: "Ficha anterior na sequência", onclick: () => this.abrir(ant) }, "‹ " + ant.numero) : null,
-          prox ? h("button", { class: "btn-link", title: "Próxima ficha na sequência", onclick: () => this.abrir(prox) }, prox.numero + " ›") : null)),
+          ant ? h("button", { class: "btn-link", title: "Ficha anterior na sequência", onclick: () => this.abrir(ant) }, icone("chevron-left"), ant.numero) : null,
+          prox ? h("button", { class: "btn-link", title: "Próxima ficha na sequência", onclick: () => this.abrir(prox) }, prox.numero, icone("chevron-right")) : null)),
       h("div", { class: "cabeca-ficha" },
         h("span", { class: "num-ficha grande" }, f.numero),
         h("div", {},
           h("h3", {}, f.titulo || "(sem título)"),
           h("div", { class: "meta-ficha" },
-            f.publica ? "👥 Publicada no grupo · " : "🔒 Pessoal · ",
+            f.publica ? [icone("pessoas"), " Publicada no grupo · "] : [icone("cadeado"), " Pessoal · "],
             minha ? "você" : f.autor_nome, " · ", tempoRelativo(f.editado_em || f.criado_em)))),
       h("div", { class: "texto-ficha" }, ...this.#textoComLigacoes(f.texto)),
       (f.palavras || []).length ? h("div", { class: "palavras-ficha" }, ...f.palavras.map((w) =>
@@ -280,7 +281,7 @@ export class Fichario {
           h("q", {}, fo.trecho), h("span", {}, ` ${fo.titulo}, p. ${fo.pagina}`)))) : null,
       p || filhos.length ? h("div", { class: "secao-ficha" }, h("h4", {}, "Na sequência"),
         p ? h("div", {}, "Vem de ", linkFicha(p)) : null,
-        ...filhos.map((x) => h("div", {}, "↳ ", linkFicha(x)))) : null,
+        ...filhos.map((x) => h("div", { class: "filho-ficha" }, icone("ramo"), " ", linkFicha(x)))) : null,
       ligaA.length ? h("div", { class: "secao-ficha" }, h("h4", {}, "Liga-se a"), ...ligaA.map(linkFicha)) : null,
       citadaEm.length ? h("div", { class: "secao-ficha" }, h("h4", {}, "Citada em"), ...citadaEm.map(linkFicha)) : null,
       h("div", { class: "acoes-ficha-aberta" },
@@ -368,7 +369,7 @@ export class Fichario {
       titulo, texto, sugestoes, palavras,
       (r.fontes || []).length ? h("div", {}, h("h4", {}, "Fontes"), fontes) : null,
       h("label", { class: "linha-check" }, publica, this.grupo ? ` Publicar no fichário do grupo ${this.grupo.nome}` : " Publicar para todos que leem as leituras abertas"),
-      h("p", { class: "dica" }, "Sem marcar, a ficha é só sua (🔒). Você pode publicar depois."),
+      h("p", { class: "dica" }, "Sem marcar, a ficha é só sua (pessoal). Você pode publicar depois."),
       h("div", { class: "botoes-editor" },
         h("button", { type: "button", class: "btn-link", onclick: () => { this.vista = r.id ? "ficha" : "sequencia"; this.rascunho = null; this.renderizar(); } }, "Cancelar"),
         h("button", { type: "submit", class: "btn-pequeno" }, "Salvar ficha")),

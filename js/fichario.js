@@ -67,7 +67,7 @@ export class Fichario {
   constructor({ store, container, anotacoes, leitura, grupo, irParaFonte }) {
     Object.assign(this, { store, container, anotacoes, leitura, grupo, irParaFonte });
     this.fichas = [];
-    this.vista = "sequencia"; // sequencia | indice | ficha | editor
+    this.vista = "sequencia"; // sequencia | indice | rede | ficha | editor
     this.filtro = "todas";     // todas | minhas | grupo
     this.busca = "";
     this.aberta = null;
@@ -129,7 +129,14 @@ export class Fichario {
     else aviso(`A ficha ${n} não existe ou é pessoal de outra pessoa.`);
   }
 
+  #vistaLista() {
+    if (this.vista === "indice") return this.#indice();
+    if (this.vista === "rede") return this.#rede();
+    return this.#sequencia();
+  }
+
   renderizar() {
+    if (this.vista !== "rede") document.body.classList.remove("rede-ampla");
     const c = this.container;
     c.replaceChildren();
     if (this.indisponivel) {
@@ -140,7 +147,7 @@ export class Fichario {
     if (this.vista === "editor") return c.append(this.#editor());
     if (this.vista === "ficha" && this.aberta) return c.append(this.#ficha(this.aberta));
     c.append(this.#topo());
-    c.append(this.vista === "indice" ? this.#indice() : this.#sequencia());
+    c.append(this.#vistaLista());
   }
 
   // ------------------------------------------------------------ lista
@@ -159,8 +166,8 @@ export class Fichario {
     const busca = h("input", { class: "campo-texto", placeholder: "Buscar nas fichas…", value: this.busca });
     busca.addEventListener("input", () => {
       this.busca = busca.value;
-      const lista = this.container.querySelector(".lista-fichas, .indice-fichas");
-      lista?.replaceWith(this.vista === "indice" ? this.#indice() : this.#sequencia());
+      const lista = this.container.querySelector(".lista-fichas, .indice-fichas, .rede-fichas");
+      lista?.replaceWith(this.#vistaLista());
     });
     const filtro = h("select", { class: "filtro-fichas" },
       h("option", { value: "todas" }, "Todas que posso ver"),
@@ -177,7 +184,7 @@ export class Fichario {
         h("button", { class: "btn-pequeno", onclick: () => this.novaFicha("topo", null) }, "+ Nova ficha")),
       this.fontePendente ? h("p", { class: "dica" }, "Grifo escolhido. Crie uma ficha ou abra uma sua e clique em “Anexar grifo”.") : null,
       busca,
-      h("div", { class: "linha-fichario" }, h("div", { class: "abas-mini" }, aba("sequencia", "Sequência"), aba("indice", "Índice")), filtro),
+      h("div", { class: "linha-fichario" }, h("div", { class: "abas-mini" }, aba("sequencia", "Sequência"), aba("rede", "Rede"), aba("indice", "Índice")), filtro),
     );
   }
 
@@ -224,6 +231,152 @@ export class Fichario {
       h("span", { class: "nums-indice" }, ...it.fichas.map((f) =>
         h("button", { class: "num-ficha", title: f.titulo, onclick: () => this.abrir(f) }, f.numero))),
     )));
+  }
+
+
+  // ------------------------------------------------------------ rede
+  #rede() {
+    const NS = "http://www.w3.org/2000/svg";
+    const el = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+    const fichas = this.#visiveis();
+    const caixa = h("div", { class: "rede-fichas" });
+    const ampla = document.body.classList.contains("rede-ampla");
+    caixa.append(h("div", { class: "rede-topo" },
+      h("span", { class: "legenda-rede" },
+        h("span", { class: "leg leg-seq" }), "sequência ",
+        h("span", { class: "leg leg-lig" }), "ligação [[n]] ",
+        h("span", { class: "leg leg-pessoal" }), "pessoal"),
+      h("button", { class: "btn-link", onclick: () => { document.body.classList.toggle("rede-ampla"); this.renderizar(); } },
+        ampla ? "Reduzir" : "Ampliar")));
+    if (!fichas.length) {
+      caixa.append(h("p", { class: "painel-vazio" }, this.fichas.length ? "Nenhuma ficha com esse filtro." : "A rede aparece quando houver fichas."));
+      return caixa;
+    }
+
+    const W = Math.max(300, (this.container.clientWidth || 360) - 30);
+    const H = ampla ? Math.max(380, window.innerHeight - 310) : 420;
+    const nos = fichas.map((f, i) => {
+      const a = i * 2.4, r = 20 + 9 * Math.sqrt(i);
+      return { f, x: W / 2 + r * Math.cos(a), y: H / 2 + r * Math.sin(a), vx: 0, vy: 0 };
+    });
+    const porNum = new Map(nos.map((n) => [n.f.numero, n]));
+    const arestas = [];
+    const chave = new Set();
+    for (const n of nos) {
+      const p = pai(n.f.numero);
+      if (p && porNum.has(p)) { arestas.push({ a: porNum.get(p), b: n, tipo: "seq" }); chave.add(p + ">" + n.f.numero); }
+    }
+    for (const n of nos) {
+      for (const alvo of ligacoesDe(n.f.texto)) {
+        if (alvo === n.f.numero || !porNum.has(alvo) || chave.has(n.f.numero + ">" + alvo + ":l")) continue;
+        chave.add(n.f.numero + ">" + alvo + ":l");
+        arestas.push({ a: n, b: porNum.get(alvo), tipo: "lig" });
+      }
+    }
+
+    // disposição por forças (calculada de uma vez; fica parada depois)
+    const k = Math.min(70, Math.sqrt((W * H) / nos.length) * 0.55);
+    for (let it = 0; it < 320; it++) {
+      const temp = 1 - it / 320;
+      for (let i = 0; i < nos.length; i++) {
+        for (let j = i + 1; j < nos.length; j++) {
+          const A = nos[i], B = nos[j];
+          let dx = A.x - B.x, dy = A.y - B.y, d2 = dx * dx + dy * dy || 0.01;
+          const fr = (k * k) / d2;
+          A.vx += dx * fr * 0.05; A.vy += dy * fr * 0.05; B.vx -= dx * fr * 0.05; B.vy -= dy * fr * 0.05;
+        }
+      }
+      for (const e of arestas) {
+        const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, d = Math.hypot(dx, dy) || 0.01;
+        const alvo = e.tipo === "seq" ? k * 0.7 : k * 1.2;
+        const f = ((d - alvo) / d) * (e.tipo === "seq" ? 0.08 : 0.03);
+        e.a.vx += dx * f; e.a.vy += dy * f; e.b.vx -= dx * f; e.b.vy -= dy * f;
+      }
+      for (const n of nos) {
+        n.vx += (W / 2 - n.x) * 0.004; n.vy += (H / 2 - n.y) * 0.004;
+        const v = Math.hypot(n.vx, n.vy), lim = 12 * temp + 0.5;
+        if (v > lim) { n.vx *= lim / v; n.vy *= lim / v; }
+        n.x += n.vx; n.y += n.vy; n.vx *= 0.5; n.vy *= 0.5;
+      }
+    }
+    // cabe na área
+    const xs = nos.map((n) => n.x), ys = nos.map((n) => n.y), M = 26;
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const esc = Math.min((W - 2 * M) / Math.max(1, x1 - x0), (H - 2 * M) / Math.max(1, y1 - y0), 1.6);
+    for (const n of nos) {
+      n.x = W / 2 + (n.x - (x0 + x1) / 2) * esc;
+      n.y = H / 2 + (n.y - (y0 + y1) / 2) * esc;
+    }
+
+    const svg = el("svg", { class: "svg-rede", viewBox: `0 0 ${W} ${H}`, width: W, height: H });
+    const defs = el("defs");
+    const seta = el("marker", { id: "seta-rede", viewBox: "0 0 10 10", refX: 17, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" });
+    seta.append(el("path", { d: "M0 0 L10 5 L0 10 z", fill: "#000" }));
+    defs.append(seta); svg.append(defs);
+    const gL = el("g"), gN = el("g");
+    svg.append(gL, gN);
+    for (const e of arestas) {
+      e.el = el("line", { class: "aresta " + e.tipo, ...(e.tipo === "lig" ? { "marker-end": "url(#seta-rede)" } : {}) });
+      gL.append(e.el);
+    }
+    const posicionar = () => {
+      for (const e of arestas) {
+        e.el.setAttribute("x1", e.a.x); e.el.setAttribute("y1", e.a.y);
+        e.el.setAttribute("x2", e.b.x); e.el.setAttribute("y2", e.b.y);
+      }
+      for (const n of nos) n.g.setAttribute("transform", `translate(${n.x},${n.y})`);
+    };
+    const dica = h("div", { class: "dica-rede", hidden: true });
+    const vizinhos = (n) => new Set([n, ...arestas.filter((e) => e.a === n || e.b === n).flatMap((e) => [e.a, e.b])]);
+    const destacar = (n) => {
+      const v = n ? vizinhos(n) : null;
+      for (const m of nos) m.g.classList.toggle("apagado", !!v && !v.has(m));
+      for (const e of arestas) e.el.classList.toggle("apagado", !!n && e.a !== n && e.b !== n);
+    };
+    for (const n of nos) {
+      const raiz = !pai(n.f.numero);
+      const g = el("g", { class: "no-ficha" + (n.f.publica ? "" : " pessoal") + (this.#minha(n.f) ? " minha" : "") });
+      g.append(raiz ? el("rect", { x: -7, y: -7, width: 14, height: 14 }) : el("circle", { r: 6.5 }));
+      const t = el("text", { x: 10, y: 4 }); t.textContent = n.f.numero; g.append(t);
+      n.g = g; gN.append(g);
+      let arrasto = null;
+      g.addEventListener("pointerenter", () => {
+        if (arrasto) return;
+        destacar(n);
+        dica.replaceChildren(h("b", {}, n.f.numero + " "), n.f.titulo || "(sem título)",
+          h("div", { class: "meta-ficha" }, (n.f.publica ? "publicada · " : "pessoal · ") + (this.#minha(n.f) ? "você" : n.f.autor_nome)));
+        dica.hidden = false;
+        dica.style.left = Math.min(W - 180, n.x + 12) + "px";
+        dica.style.top = (n.y + 40) + "px";
+      });
+      g.addEventListener("pointerleave", () => { if (!arrasto) { destacar(null); dica.hidden = true; } });
+      g.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        g.setPointerCapture(e.pointerId);
+        const r = svg.getBoundingClientRect(), s = W / r.width;
+        arrasto = { x0: e.clientX, y0: e.clientY, nx: n.x, ny: n.y, s, moveu: false };
+      });
+      g.addEventListener("pointermove", (e) => {
+        if (!arrasto) return;
+        const dx = (e.clientX - arrasto.x0) * arrasto.s, dy = (e.clientY - arrasto.y0) * arrasto.s;
+        if (Math.hypot(dx, dy) > 3) arrasto.moveu = true;
+        n.x = Math.max(8, Math.min(W - 8, arrasto.nx + dx)); n.y = Math.max(8, Math.min(H - 8, arrasto.ny + dy));
+        dica.hidden = true;
+        posicionar();
+      });
+      const soltar = () => {
+        const clique = arrasto && !arrasto.moveu;
+        arrasto = null;
+        destacar(null); dica.hidden = true;
+        if (clique) this.abrir(n.f);
+      };
+      g.addEventListener("pointerup", soltar);
+      g.addEventListener("pointercancel", () => { arrasto = null; });
+    }
+    posicionar();
+    caixa.append(h("div", { class: "area-rede" }, svg, dica),
+      h("p", { class: "dica" }, "Quadrados começam uma linha de pensamento. Passe o cursor para ver a ficha e as vizinhas, arraste para reorganizar, clique para abrir."));
+    return caixa;
   }
 
   // ------------------------------------------------------------ uma ficha

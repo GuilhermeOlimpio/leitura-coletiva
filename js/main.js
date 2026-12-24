@@ -175,6 +175,7 @@ async function abrirLeitor() {
   const trocarAba = (aba) => {
     document.querySelectorAll("#painel .aba").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
     document.querySelectorAll("#painel .aba-conteudo").forEach((c) => (c.hidden = c.dataset.aba !== aba));
+    if (aba !== "fichas") document.body.classList.remove("rede-ampla");
     if (aba === "tags") painelTags.renderizar();
     if (aba === "fichas" && fichario.vista !== "editor") fichario.carregar().then(() => { if (fichario.vista !== "editor") fichario.renderizar(); });
   };

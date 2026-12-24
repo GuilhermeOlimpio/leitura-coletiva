@@ -109,6 +109,7 @@ Rode de novo o `supabase/schema.sql` (a parte 4 cria as fichas). No painel **Not
 - Cada ficha tem um número de posição: **+ Ramificar** desenvolve a ideia numa ficha subordinada (1 → 1a → 1a1); **+ Seguir** continua no mesmo nível (1a → 1b).
 - Escreva `[[1a]]` no texto para ligar fichas distantes; cada ficha mostra as que a citam.
 - As palavras-chave formam o **Índice** (o registro de Luhmann).
+- A vista **Rede** desenha as fichas como nós: linhas cinza para a sequência, tracejadas para as ligações `[[n]]`. Arraste para reorganizar, clique para abrir; **Ampliar** abre a rede em tela larga.
 - A ficha nasce pessoal (🔒). **Publicar no grupo** a põe no fichário comum. Cada grupo tem o seu fichário, que reúne fichas de todas as leituras do grupo.
 
 ## Como usar (para o grupo)

@@ -219,3 +219,27 @@ body { font-family: var(--fonte-texto); }
 @media (max-width: 620px) { #btn-sair span { display: none; } }
 .ic { font-style: normal; }
 .entrada-tag { border-color: var(--linha) !important; color: var(--texto-2); }
+
+/* ------------------------------------------------ rede das fichas (como a rede de colaboração do site pessoal) */
+body.rede-ampla .painel { width: min(1100px, 100vw); }
+.rede-fichas { display: flex; flex-direction: column; gap: 6px; }
+.rede-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--texto-3); }
+.legenda-rede { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.leg { display: inline-block; width: 18px; height: 0; border-top: 1.5px solid #bbb; margin-left: 4px; }
+.leg-lig { border-top: 1.5px dashed #000; }
+.leg-pessoal { width: 10px; height: 10px; border: 1.5px solid #000; border-radius: 50%; background: #fff; }
+.area-rede { position: relative; border: 1px solid var(--linha); background: var(--fundo-2); overflow: hidden; }
+.svg-rede { display: block; width: 100%; height: auto; user-select: none; touch-action: none; }
+.svg-rede .aresta { stroke-width: 1.5; transition: opacity .15s; }
+.svg-rede .aresta.seq { stroke: #b5b5b5; }
+.svg-rede .aresta.lig { stroke: #000; stroke-dasharray: 4 3; }
+.svg-rede .no-ficha { cursor: pointer; transition: opacity .15s; }
+.svg-rede .no-ficha circle, .svg-rede .no-ficha rect { fill: #000; stroke: #fff; stroke-width: 2; }
+.svg-rede .no-ficha.pessoal circle, .svg-rede .no-ficha.pessoal rect { fill: #fff; stroke: #000; stroke-width: 1.5; }
+.svg-rede .no-ficha text { font: 600 11px var(--fonte-titulo); fill: #000; paint-order: stroke; stroke: var(--fundo-2); stroke-width: 3px; }
+.svg-rede .no-ficha:hover circle, .svg-rede .no-ficha:hover rect { stroke: #000; stroke-width: 2.5; }
+.svg-rede .apagado { opacity: .15; }
+.dica-rede {
+  position: absolute; max-width: 220px; background: #fff; border: 1px solid #000; padding: 6px 9px; font-size: 13px;
+  line-height: 1.35; pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,.18); z-index: 2;
+}

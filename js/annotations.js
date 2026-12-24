@@ -569,7 +569,7 @@ export class Anotacoes {
   }
   fecharPainel() {
     this.painel.hidden = true;
-    document.body.classList.remove("painel-aberto");
+    document.body.classList.remove("painel-aberto", "rede-ampla");
   }
 
   #passaFiltro(a) {
